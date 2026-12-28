@@ -119,6 +119,13 @@ EOF
     fi
     _aiona_print_status "OK"
 
+    if ! _aiona_run_step "Configuring default PyPI registry" sh -c '
+        "${1}/bin/python" -m pip config --site set global.index-url https://pypi.org/simple &&
+        "${1}/bin/python" -m pip config --site set install.index-url https://pypi.org/simple
+    ' sh "$venv_dir"; then
+        return 1
+    fi
+
     if ! _aiona_run_step "Upgrading pip" "${venv_dir}/bin/python" -m pip install --upgrade pip; then
         return 1
     fi
@@ -135,5 +142,9 @@ fi
 _aiona_main
 _aiona_rc=$?
 _aiona_cleanup
+
+if [ "${_aiona_rc}" -eq 0 ]; then
+    printf "Run 'deactivate' to leave the virtual environment.\n"
+fi
 
 eval "unset _aiona_rc; return ${_aiona_rc}"
