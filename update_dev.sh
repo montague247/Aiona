@@ -17,9 +17,24 @@ set -u
 # This is causing it to fail
 set -o pipefail
 
-source activate_env.sh
+if [ -n "${BASH_VERSION:-}" ]; then
+    script_path="${BASH_SOURCE[0]}"
+elif [ -n "${ZSH_VERSION:-}" ]; then
+    # Evaluated so bash does not parse zsh-specific parameter flags
+    eval 'script_path="${(%):-%x}"'
+else
+    script_path="$0"
+fi
+
+script_dir="$(cd -- "$(dirname -- "$script_path")" >/dev/null 2>&1 && pwd -P)"
+cd "$script_dir"
+
+source "$script_dir/activate_env.sh"
 
 python -m pip install --upgrade \
+    pip \
+    setuptools \
+    wheel \
     openwakeword \
     onnxruntime \
     numpy \
@@ -29,4 +44,4 @@ python -m pip install --upgrade \
     tqdm \
     sounddevice
 
-source Charon/update_dev.sh Aiona
+"$script_dir/Charon/update_dev.sh" Aiona

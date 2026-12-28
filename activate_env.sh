@@ -25,7 +25,33 @@ _aiona_is_sourced() {
 }
 
 _aiona_cleanup() {
-    unset -f _aiona_is_sourced _aiona_print_status _aiona_run_step _aiona_main _aiona_cleanup 2>/dev/null || true
+    unset -f _aiona_is_sourced _aiona_is_compatible_python _aiona_find_python _aiona_print_status _aiona_run_step _aiona_main _aiona_cleanup 2>/dev/null || true
+}
+
+_aiona_is_compatible_python() {
+    local python_bin="$1"
+    "$python_bin" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] < (3, 15) else 1)' 2>/dev/null
+}
+
+_aiona_find_python() {
+    local candidate=""
+    local resolved=""
+
+    for candidate in python3 python3.14 python3.13 python3.12 python3.11 python3.10; do
+        resolved="$(command -v "$candidate" 2>/dev/null || true)"
+        if [ -n "$resolved" ] && _aiona_is_compatible_python "$resolved"; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    done
+
+    resolved="$(command -v python3 2>/dev/null || true)"
+    if [ -n "$resolved" ]; then
+        printf '%s\n' "$resolved"
+        return 0
+    fi
+
+    return 1
 }
 
 _aiona_print_status() {
@@ -71,6 +97,7 @@ _aiona_main() {
     local script_path=""
     local script_dir=""
     local venv_dir=""
+    local python_bin=""
 
     cat <<'EOF'
    ___  _
@@ -94,13 +121,37 @@ EOF
     script_dir="$(cd -- "$(dirname -- "$script_path")" >/dev/null 2>&1 && pwd -P)"
     venv_dir="${script_dir}/.venv"
 
+    python_bin="$(_aiona_find_python)" || {
+        printf 'Error: Python 3 is required to create the virtual environment.\n' >&2
+        return 1
+    }
+
+    if [ -d "$venv_dir" ] && [ -x "${venv_dir}/bin/python" ]; then
+        if ! _aiona_is_compatible_python "${venv_dir}/bin/python" && _aiona_is_compatible_python "$python_bin"; then
+            if [ "${VIRTUAL_ENV:-}" = "$venv_dir" ] && command -v deactivate >/dev/null 2>&1; then
+                deactivate
+            fi
+            if ! _aiona_run_step "Removing incompatible virtual environment" rm -rf "$venv_dir"; then
+                return 1
+            fi
+        fi
+    fi
+
     if [ "${VIRTUAL_ENV:-}" = "$venv_dir" ]; then
+        if [ ! -f "${venv_dir}/pip.conf" ]; then
+            if ! _aiona_run_step "Configuring default PyPI registry" sh -c '
+                "${1}/bin/python" -m pip config --site set global.index-url https://pypi.org/simple &&
+                "${1}/bin/python" -m pip config --site set install.index-url https://pypi.org/simple
+            ' sh "$venv_dir"; then
+                return 1
+            fi
+        fi
         printf 'Virtual environment already activated: %s\n' "${VIRTUAL_ENV}"
         return 0
     fi
 
     if [ ! -d "$venv_dir" ]; then
-        if ! _aiona_run_step "Creating virtual environment" python3 -m venv "$venv_dir"; then
+        if ! _aiona_run_step "Creating virtual environment" "$python_bin" -m venv "$venv_dir"; then
             return 1
         fi
     fi
