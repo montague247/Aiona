@@ -17,4 +17,16 @@ set -u
 # This is causing it to fail
 set -o pipefail
 
+source activate_env.sh
+
+python -m pip install --upgrade \
+    openwakeword \
+    onnxruntime \
+    numpy \
+    scipy \
+    scikit-learn \
+    requests \
+    tqdm \
+    sounddevice
+
 source Charon/update_dev.sh Aiona
