@@ -45,3 +45,18 @@ python -m pip install --upgrade \
     sounddevice
 
 "$script_dir/Charon/update_dev.sh" Aiona
+
+python - <<'PY'
+import platform
+import numpy
+import sounddevice
+import onnxruntime
+import openwakeword
+
+print(f"Python version: {platform.python_version()}")
+print(f"Architecture: {platform.machine()}")
+print(f"NumPy version: {numpy.__version__}")
+print(f"Sounddevice version: {sounddevice.__version__}")
+print(f"ONNX Runtime version: {onnxruntime.__version__}")
+print(f"OpenWakeWord version: {openwakeword.__file__}")
+PY
