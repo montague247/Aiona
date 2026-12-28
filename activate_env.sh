@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-#   ___  _                   
-#  / _ \(_)                  
-# / /_\ \_  ___  _ __   __ _ 
+#   ___  _
+#  / _ \(_)
+# / /_\ \_  ___  _ __   __ _
 # |  _  | |/ _ \| '_ \ / _` |
 # | | | | | (_) | | | | (_| |
-# \_| |_/_|\___/|_| |_|\__,_|                           
+# \_| |_/_|\___/|_| |_|\__,_|
 #
 # Copyright (c) Dirk Helbig. All rights reserved.
 #
@@ -71,6 +71,16 @@ _aiona_main() {
     local script_path=""
     local script_dir=""
     local venv_dir=""
+
+    cat <<'EOF'
+   ___  _
+  / _ \(_)
+ / /_\ \_  ___  _ __   __ _
+ |  _  | |/ _ \| '_ \ / _` |
+ | | | | | (_) | | | | (_| |
+ \_| |_/_|\___/|_| |_|\__,_|
+ 
+EOF
 
     if [ -n "${BASH_VERSION:-}" ]; then
         script_path="${BASH_SOURCE[0]}"
