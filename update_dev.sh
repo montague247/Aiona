@@ -47,6 +47,7 @@ python -m pip install --upgrade \
 "$script_dir/Charon/update_dev.sh" Aiona
 
 python - <<'PY'
+from importlib.metadata import version
 import platform
 import numpy
 import sounddevice
@@ -58,5 +59,5 @@ print(f"Architecture: {platform.machine()}")
 print(f"NumPy version: {numpy.__version__}")
 print(f"Sounddevice version: {sounddevice.__version__}")
 print(f"ONNX Runtime version: {onnxruntime.__version__}")
-print(f"OpenWakeWord version: {openwakeword.__file__}")
+print(f"OpenWakeWord version: {version('openwakeword')}")
 PY
