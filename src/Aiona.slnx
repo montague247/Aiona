@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="Aiona.Console/Aiona.Console.csproj" />
+    <Project Path="Aiona.Core/Aiona.Core.csproj" />
+  </Folder>
+</Solution>
