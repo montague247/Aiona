@@ -55,3 +55,12 @@ nunit-*.xml
 
 src/**/bin
 src/**/obj
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Downloaded openWakeWord models
+models/openwakeword/
