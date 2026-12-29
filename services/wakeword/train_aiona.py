@@ -17,6 +17,7 @@ from pathlib import Path
 import random
 import sys
 from typing import Iterable, Optional
+import unicodedata
 import wave
 
 from huggingface_hub import hf_hub_download
@@ -33,9 +34,9 @@ from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
 try:
-    from piper import PiperVoice, SynthesisConfig
-except ImportError:  # pragma: no cover - package namespace fallback
-    from piper_tts import PiperVoice, SynthesisConfig  # type: ignore[no-redef]
+    from piper_tts import PiperVoice, SynthesisConfig
+except ImportError:  # pragma: no cover - legacy package name fallback
+    from piper import PiperVoice, SynthesisConfig  # type: ignore[no-redef]
 
 
 SAMPLE_RATE = 16_000
@@ -189,18 +190,23 @@ def _ensure_shared_oww_models(models_dir: Path) -> tuple[Path, Path]:
 def _download_piper_voice(voice_rel_path: str, voices_dir: Path) -> Path:
     """Download a Piper .onnx voice and its .onnx.json config from Hugging Face."""
     voices_dir.mkdir(parents=True, exist_ok=True)
-    onnx_local = Path(
+    onnx_local = voices_dir / voice_rel_path
+    json_local = voices_dir / f"{voice_rel_path}.json"
+
+    if not onnx_local.is_file():
+        onnx_local = Path(
+            hf_hub_download(
+                repo_id=PIPER_VOICES_REPO,
+                filename=voice_rel_path,
+                local_dir=str(voices_dir),
+            )
+        )
+    if not json_local.is_file():
         hf_hub_download(
             repo_id=PIPER_VOICES_REPO,
-            filename=voice_rel_path,
+            filename=f"{voice_rel_path}.json",
             local_dir=str(voices_dir),
         )
-    )
-    hf_hub_download(
-        repo_id=PIPER_VOICES_REPO,
-        filename=f"{voice_rel_path}.json",
-        local_dir=str(voices_dir),
-    )
     return onnx_local
 
 
@@ -217,6 +223,27 @@ def _load_piper_voices(
     return voices
 
 
+def _normalize_phonemes_for_voice(
+    phonemes: list[str],
+    phoneme_id_map: dict[str, list[int]],
+) -> list[str]:
+    """Recompose NFD combining marks (e.g. 'c' + '\\u0327' -> 'ç') when the voice map expects NFC."""
+    normalized: list[str] = []
+    for phoneme in phonemes:
+        if (
+            normalized
+            and len(phoneme) == 1
+            and unicodedata.combining(phoneme)
+            and phoneme not in phoneme_id_map
+        ):
+            combined = unicodedata.normalize("NFC", normalized[-1] + phoneme)
+            if combined in phoneme_id_map:
+                normalized[-1] = combined
+                continue
+        normalized.append(phoneme)
+    return normalized
+
+
 def _synthesize_piper_audio(
     voice: PiperVoice,
     text: str,
@@ -225,7 +252,6 @@ def _synthesize_piper_audio(
     noise_w_scale: float,
 ) -> np.ndarray:
     """Synthesize a phrase with Piper and return normalized 16 kHz float32 mono audio."""
-    buf = io.BytesIO()
     syn_config = SynthesisConfig(
         length_scale=length_scale,
         noise_scale=noise_scale,
@@ -233,25 +259,40 @@ def _synthesize_piper_audio(
         normalize_audio=True,
     )
 
-    sig = inspect.signature(voice.synthesize_wav)
-    with wave.open(buf, "wb") as wav_file:
-        if "syn_config" in sig.parameters:
-            voice.synthesize_wav(text, wav_file, syn_config=syn_config)
-        else:
-            voice.synthesize_wav(
-                text,
-                wav_file,
-                length_scale=length_scale,
-                noise_scale=noise_scale,
-                noise_w=noise_w_scale,
-            )
+    if hasattr(voice, "phonemize") and hasattr(voice, "phonemes_to_ids") and hasattr(voice, "phoneme_ids_to_audio"):
+        chunks: list[np.ndarray] = []
+        phoneme_id_map = getattr(voice.config, "phoneme_id_map", {}) or {}
+        for sentence_phonemes in voice.phonemize(text):
+            if not sentence_phonemes:
+                continue
+            norm_phonemes = _normalize_phonemes_for_voice(sentence_phonemes, phoneme_id_map)
+            phoneme_ids = voice.phonemes_to_ids(norm_phonemes)
+            audio_result = voice.phoneme_ids_to_audio(phoneme_ids, syn_config)
+            chunk = audio_result[0] if isinstance(audio_result, tuple) else audio_result
+            chunks.append(np.asarray(chunk, dtype=np.float32))
+        audio = np.concatenate(chunks) if chunks else np.empty(0, dtype=np.float32)
+        orig_sr = int(voice.config.sample_rate)
+    else:
+        buf = io.BytesIO()
+        sig = inspect.signature(voice.synthesize_wav)
+        with wave.open(buf, "wb") as wav_file:
+            if "syn_config" in sig.parameters:
+                voice.synthesize_wav(text, wav_file, syn_config=syn_config)
+            else:
+                voice.synthesize_wav(
+                    text,
+                    wav_file,
+                    length_scale=length_scale,
+                    noise_scale=noise_scale,
+                    noise_w=noise_w_scale,
+                )
 
-    buf.seek(0)
-    with wave.open(buf, "rb") as wav_file:
-        orig_sr = wav_file.getframerate()
-        pcm = np.frombuffer(wav_file.readframes(wav_file.getnframes()), dtype=np.int16)
+        buf.seek(0)
+        with wave.open(buf, "rb") as wav_file:
+            orig_sr = wav_file.getframerate()
+            pcm = np.frombuffer(wav_file.readframes(wav_file.getnframes()), dtype=np.int16)
+        audio = pcm.astype(np.float32) / 32768.0
 
-    audio = pcm.astype(np.float32) / 32768.0
     if orig_sr != SAMPLE_RATE and audio.size > 0:
         gcd = math.gcd(orig_sr, SAMPLE_RATE)
         audio = signal.resample_poly(audio, SAMPLE_RATE // gcd, orig_sr // gcd).astype(np.float32)
