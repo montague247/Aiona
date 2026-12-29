@@ -1,0 +1,346 @@
+"""Download an openWakeWord model and wait for wake-word activation."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+from typing import Optional
+
+import numpy as np
+import openwakeword
+import openwakeword.utils
+from openwakeword.model import Model
+import sounddevice as sd
+
+SAMPLE_RATE = 16_000
+CHUNK_SAMPLES = 1280  # 80 ms frames at 16 kHz (optimal for openWakeWord)
+CHANNELS = 1
+DEFAULT_THRESHOLD = 0.5
+DEFAULT_DEBOUNCE_SECONDS = 2.0
+
+DEFAULT_MODEL_NAME = "hey_jarvis"
+MELSPEC_ONNX_FILENAME = "melspectrogram.onnx"
+EMBEDDING_ONNX_FILENAME = "embedding_model.onnx"
+VAD_ONNX_FILENAME = "silero_vad.onnx"
+SHARED_ONNX_FILENAMES = {
+    MELSPEC_ONNX_FILENAME,
+    EMBEDDING_ONNX_FILENAME,
+    VAD_ONNX_FILENAME,
+}
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "openwakeword"
+
+
+@dataclass(frozen=True)
+class WakeWordModelPaths:
+    """File paths for the downloaded openWakeWord ONNX assets."""
+
+    display_name: str
+    wakeword: Path
+    melspectrogram: Path
+    embedding: Path
+    vad: Path
+
+
+def _normalize_model_name(name: str) -> str:
+    return name.strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _format_model_name(name: str) -> str:
+    return name.replace("_", " ")
+
+
+def list_available_models(models_dir: Path = DEFAULT_MODELS_DIR) -> list[str]:
+    """Return available pre-trained openWakeWord model names plus local custom ONNX files."""
+    models = list(openwakeword.MODELS.keys())
+    known_filenames = {
+        Path(entry["download_url"]).with_suffix(".onnx").name
+        for entry in openwakeword.MODELS.values()
+    } | SHARED_ONNX_FILENAMES
+
+    if models_dir.is_dir():
+        for path in sorted(models_dir.glob("*.onnx")):
+            if path.name not in known_filenames:
+                models.append(str(path))
+
+    return models
+
+
+def select_model_interactively(models_dir: Path = DEFAULT_MODELS_DIR) -> str:
+    """Prompt the user to choose a model, defaulting to 'hey jarvis' when none is selected."""
+    available = list_available_models(models_dir)
+    print("Available wake-word models:", flush=True)
+    for idx, model_name in enumerate(available, start=1):
+        label = _format_model_name(model_name) if model_name in openwakeword.MODELS else model_name
+        suffix = " (default)" if model_name == DEFAULT_MODEL_NAME else ""
+        print(f"  {idx}. {label}{suffix}", flush=True)
+
+    default_label = _format_model_name(DEFAULT_MODEL_NAME)
+    while True:
+        try:
+            choice = input(
+                f"Select a model [1-{len(available)} or name, default: {default_label}]: "
+            ).strip()
+        except EOFError:
+            print(f"\nNo input provided; using default '{default_label}'.", flush=True)
+            return DEFAULT_MODEL_NAME
+
+        if not choice:
+            return DEFAULT_MODEL_NAME
+
+        if choice.isdigit():
+            index = int(choice)
+            if 1 <= index <= len(available):
+                return available[index - 1]
+            print(f"Please enter a number between 1 and {len(available)}.", flush=True)
+            continue
+
+        try:
+            resolve_model_spec(choice, models_dir)
+            return choice
+        except ValueError as exc:
+            print(f"{exc} Please try again.", flush=True)
+
+
+def resolve_model_spec(
+    model_spec: str,
+    models_dir: Path = DEFAULT_MODELS_DIR,
+) -> tuple[Optional[str], Path, str]:
+    """Resolve a model name or ONNX path to (pretrained_key, onnx_path, display_name)."""
+    candidate_path = Path(model_spec).expanduser()
+    if candidate_path.is_file():
+        return None, candidate_path, candidate_path.stem
+
+    in_models_dir = models_dir / model_spec
+    if in_models_dir.is_file():
+        return None, in_models_dir, in_models_dir.stem
+
+    normalized = _normalize_model_name(model_spec)
+    if normalized in openwakeword.MODELS:
+        onnx_filename = Path(openwakeword.MODELS[normalized]["download_url"]).with_suffix(".onnx").name
+        return normalized, models_dir / onnx_filename, _format_model_name(normalized)
+
+    valid_names = ", ".join(_format_model_name(k) for k in openwakeword.MODELS.keys())
+    raise ValueError(
+        f"Unknown model '{model_spec}'. Choose one of [{valid_names}] or provide an existing .onnx file path."
+    )
+
+
+def _ensure_shared_onnx_models(models_dir: Path) -> tuple[Path, Path, Path]:
+    """Ensure melspectrogram, embedding, and Silero VAD ONNX models exist in models_dir."""
+    melspec = models_dir / MELSPEC_ONNX_FILENAME
+    embedding = models_dir / EMBEDDING_ONNX_FILENAME
+    vad = models_dir / VAD_ONNX_FILENAME
+
+    for feature_model in openwakeword.FEATURE_MODELS.values():
+        onnx_url = feature_model["download_url"].replace(".tflite", ".onnx")
+        target = models_dir / onnx_url.split("/")[-1]
+        if not target.is_file():
+            openwakeword.utils.download_file(onnx_url, str(models_dir))
+
+    for vad_model in openwakeword.VAD_MODELS.values():
+        url = vad_model["download_url"]
+        target = models_dir / url.split("/")[-1]
+        if not target.is_file():
+            openwakeword.utils.download_file(url, str(models_dir))
+
+    return melspec, embedding, vad
+
+
+def download_wake_word_models(
+    model_spec: str = DEFAULT_MODEL_NAME,
+    models_dir: Path = DEFAULT_MODELS_DIR,
+) -> WakeWordModelPaths:
+    """Download the requested wake-word and shared feature ONNX models if not already present."""
+    models_dir.mkdir(parents=True, exist_ok=True)
+    pretrained_key, wakeword_path, display_name = resolve_model_spec(model_spec, models_dir)
+
+    melspec_path = models_dir / MELSPEC_ONNX_FILENAME
+    embedding_path = models_dir / EMBEDDING_ONNX_FILENAME
+    vad_path = models_dir / VAD_ONNX_FILENAME
+
+    if pretrained_key is not None:
+        required = (wakeword_path, melspec_path, embedding_path, vad_path)
+        if any(not path.is_file() for path in required):
+            openwakeword.utils.download_models(
+                model_names=[pretrained_key],
+                target_directory=str(models_dir),
+            )
+    else:
+        melspec_path, embedding_path, vad_path = _ensure_shared_onnx_models(models_dir)
+        required = (wakeword_path, melspec_path, embedding_path, vad_path)
+
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"Missing required openWakeWord model file(s) after download: {', '.join(missing)}"
+        )
+
+    return WakeWordModelPaths(
+        display_name=display_name,
+        wakeword=wakeword_path,
+        melspectrogram=melspec_path,
+        embedding=embedding_path,
+        vad=vad_path,
+    )
+
+
+def load_wake_word_model(paths: WakeWordModelPaths) -> tuple[Model, str]:
+    """Load the wake-word openWakeWord model using the ONNX runtime."""
+    model = Model(
+        wakeword_models=[str(paths.wakeword)],
+        melspec_model_path=str(paths.melspectrogram),
+        embedding_model_path=str(paths.embedding),
+        inference_framework="onnx",
+    )
+    model_key = next(iter(model.models.keys()))
+    return model, model_key
+
+
+def wait_for_wake_word(
+    model: Model,
+    model_key: str,
+    display_name: str = _format_model_name(DEFAULT_MODEL_NAME),
+    threshold: float = DEFAULT_THRESHOLD,
+    debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
+    device: Optional[int | str] = None,
+    continuous: bool = False,
+) -> Optional[float]:
+    """Listen to the microphone until the configured wake word is detected.
+
+    Returns the confidence score of the detection in single-shot mode, or None
+    when stopped via KeyboardInterrupt.
+    """
+    print(f"Listening for '{display_name}'... (Press Ctrl+C to stop)", flush=True)
+
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        blocksize=CHUNK_SAMPLES,
+        channels=CHANNELS,
+        dtype="int16",
+        device=device,
+    ) as stream:
+        while True:
+            frames, overflowed = stream.read(CHUNK_SAMPLES)
+            if overflowed:
+                print("Warning: audio input buffer overflowed.", file=sys.stderr, flush=True)
+
+            audio_chunk = np.asarray(frames[:, 0], dtype=np.int16)
+            predictions = model.predict(
+                audio_chunk,
+                threshold={model_key: threshold},
+                debounce_time=debounce_seconds,
+            )
+
+            for label, raw_score in predictions.items():
+                score = float(raw_score)
+                if score >= threshold:
+                    detected_label = (
+                        display_name if label == model_key else _format_model_name(label)
+                    )
+                    print(f"Detected '{detected_label}' (score={score:.3f})", flush=True)
+                    if not continuous:
+                        return score
+                    model.reset()
+                    break
+
+
+def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    available_names = ", ".join(_format_model_name(name) for name in openwakeword.MODELS.keys())
+    parser = argparse.ArgumentParser(
+        description=(
+            "Download an openWakeWord model and wait for wake-word activation. "
+            f"Available pre-trained models: {available_names}."
+        )
+    )
+    parser.add_argument(
+        "model",
+        nargs="?",
+        default=None,
+        help=(
+            "Pre-trained model name (e.g. 'hey jarvis', 'alexa') or path to a .onnx file. "
+            "If omitted, displays an interactive model list defaulting to 'hey jarvis'."
+        ),
+    )
+    parser.add_argument(
+        "-m",
+        "--model",
+        dest="model_flag",
+        default=None,
+        help="Alternative flag to specify the wake-word model name or .onnx path.",
+    )
+    parser.add_argument(
+        "--models-dir",
+        type=Path,
+        default=DEFAULT_MODELS_DIR,
+        help=f"Directory to store downloaded models (default: {DEFAULT_MODELS_DIR})",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=DEFAULT_THRESHOLD,
+        help=f"Detection confidence threshold between 0 and 1 (default: {DEFAULT_THRESHOLD})",
+    )
+    parser.add_argument(
+        "--debounce",
+        type=float,
+        default=DEFAULT_DEBOUNCE_SECONDS,
+        help=f"Minimum seconds between repeated detections (default: {DEFAULT_DEBOUNCE_SECONDS})",
+    )
+    parser.add_argument(
+        "--device",
+        default=None,
+        help="Optional sounddevice input device index or name",
+    )
+    parser.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Keep listening after activation instead of exiting on first detection",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = _parse_args(argv)
+    if not 0.0 < args.threshold <= 1.0:
+        print("Error: --threshold must be in (0, 1].", file=sys.stderr)
+        return 2
+
+    if args.model is not None and args.model_flag is not None:
+        print("Error: specify the model either positionally or with --model, not both.", file=sys.stderr)
+        return 2
+
+    selected_model = args.model if args.model is not None else args.model_flag
+
+    device: Optional[int | str] = args.device
+    if isinstance(device, str) and device.isdigit():
+        device = int(device)
+
+    try:
+        if selected_model is None:
+            selected_model = select_model_interactively(args.models_dir)
+
+        paths = download_wake_word_models(selected_model, args.models_dir)
+        model, model_key = load_wake_word_model(paths)
+        wait_for_wake_word(
+            model=model,
+            model_key=model_key,
+            display_name=paths.display_name,
+            threshold=args.threshold,
+            debounce_seconds=args.debounce,
+            device=device,
+            continuous=args.continuous,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nStopped.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

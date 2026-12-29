@@ -1,6 +1,6 @@
-"""CLI entry point for `python -m aiona_wakeword`."""
+"""CLI entry point for `python -m wakeword`."""
 
-from aiona_wakeword.hey_jarvis import main
+from wakeword.test_model import main
 
 if __name__ == "__main__":
     raise SystemExit(main())
