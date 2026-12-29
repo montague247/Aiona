@@ -1,11 +1,10 @@
-"""Train a high-accuracy custom openWakeWord ONNX model for the wake phrase 'aiona'.
+"""Train custom openWakeWord ONNX wake-word models from a configuration file.
 
-Synthesizes German (highest weight) and English (lower weight) positive and
-adversarial negative speech via Piper TTS, augments clips with real MIT room
-impulse responses and ESC-50 environmental background noise, incorporates real
-speech/music negative features (validation_set_features.npy), runs multi-stage
-training with hard-example mining, checkpoint averaging, and FP/hr gating, and
-exports an openWakeWord-compatible ONNX model.
+Supports shared global settings alongside language- or region-specific model
+profiles (each exporting its own ONNX wake-word file), Piper TTS synthesis,
+MIT room impulse response and ESC-50 background noise augmentation, real
+speech/music negative features, multi-stage training with hard-example mining,
+and checkpoint averaging.
 """
 
 from __future__ import annotations
@@ -15,11 +14,12 @@ import copy
 from dataclasses import dataclass
 import inspect
 import io
+import json
 import math
 from pathlib import Path
 import random
 import sys
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 import unicodedata
 import wave
 import zipfile
@@ -37,6 +37,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
+import yaml
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
@@ -49,10 +50,10 @@ CLIP_DURATION_SECONDS = 2.0
 CLIP_SAMPLES = int(SAMPLE_RATE * CLIP_DURATION_SECONDS)  # 32,000 samples -> (16, 96) embeddings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "wakeword_training.json"
 DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "wakeword"
 DEFAULT_VOICES_DIR = REPO_ROOT / "models" / "piper_voices"
 DEFAULT_TRAINING_DIR = REPO_ROOT / "models" / "training"
-DEFAULT_OUTPUT_PATH = DEFAULT_MODELS_DIR / "aiona.onnx"
 
 PIPER_VOICES_REPO = "rhasspy/piper-voices"
 MIT_RIR_DATASET_REPO = "davidscripka/MIT_environmental_impulse_responses"
@@ -61,105 +62,89 @@ OWW_VAL_FEATURES_FILENAME = "validation_set_features.npy"
 OWW_VAL_TOTAL_HOURS = 11.3
 ESC50_ZIP_URL = "https://github.com/karoldvl/ESC-50/archive/refs/heads/master.zip"
 
-# Verified voice paths in rhasspy/piper-voices
-GERMAN_VOICE_PATHS = (
-    "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
-    "de/de_DE/kerstin/low/de_DE-kerstin-low.onnx",
-    "de/de_DE/karlsson/low/de_DE-karlsson-low.onnx",
-    "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
-    "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx",
-)
+GLOBAL_SETTING_KEYS = {
+    "models_dir",
+    "voices_dir",
+    "training_dir",
+    "positive_samples",
+    "negative_samples",
+    "augmentation_rounds",
+    "layer_dim",
+    "n_blocks",
+    "dropout",
+    "epochs",
+    "batch_size",
+    "lr",
+    "max_negative_weight",
+    "target_fp_per_hour",
+    "skip_external_datasets",
+    "seed",
+}
 
-ENGLISH_VOICE_PATHS = (
-    "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-    "en/en_US/amy/medium/en_US-amy-medium.onnx",
-    "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
-    "en/en_GB/alba/medium/en_GB-alba-medium.onnx",
-)
+DEFAULT_GLOBALS: dict[str, Any] = {
+    "models_dir": "models/wakeword",
+    "voices_dir": "models/piper_voices",
+    "training_dir": "models/training",
+    "positive_samples": 2000,
+    "negative_samples": 3000,
+    "augmentation_rounds": 6,
+    "layer_dim": 128,
+    "n_blocks": 2,
+    "dropout": 0.1,
+    "epochs": 50,
+    "batch_size": 128,
+    "lr": 3e-4,
+    "max_negative_weight": 4.0,
+    "target_fp_per_hour": 0.2,
+    "skip_external_datasets": False,
+    "seed": 42,
+}
 
-POSITIVE_VARIANTS_DE = ("aiona", "aiona.", "aiona!", "aiona?", "Aiona", "Aiona!")
-POSITIVE_VARIANTS_EN = ("aiona", "aiona.", "aiona!", "aiona?", "Aiona", "Aiona!")
 
-NEGATIVE_PHRASES_DE = (
-    "iona",
-    "fiona",
-    "jona",
-    "leona",
-    "mona",
-    "ramona",
-    "simona",
-    "ilona",
-    "alona",
-    "arona",
-    "verona",
-    "corona",
-    "persona",
-    "aorta",
-    "aioli",
-    "majoran",
-    "anna",
-    "johanna",
-    "helena",
-    "elena",
-    "einmal",
-    "einer",
-    "eine",
-    "einen",
-    "keine ahnung",
-    "guten morgen",
-    "guten abend",
-    "wie spät ist es",
-    "danke schön",
-    "ja genau",
-    "ich weiß nicht",
-    "was gibt es neues",
-    "kannst du mir helfen",
-    "schalte das licht ein",
-    "wie wird das wetter",
-    "ich bin zu hause",
-    "auf wiedersehen",
-    "hallo anna",
-    "hey johanna",
-    "was machst du heute",
-    "es ist alles gut",
-)
+@dataclass(frozen=True)
+class LanguageTargetConfig:
+    """Resolved language/region configuration for one model training target."""
 
-NEGATIVE_PHRASES_EN = (
-    "iona",
-    "fiona",
-    "winona",
-    "savannah",
-    "daytona",
-    "arizona",
-    "persona",
-    "verona",
-    "corona",
-    "aorta",
-    "aioli",
-    "i own a",
-    "eye on a",
-    "i don't know",
-    "hello there",
-    "good morning",
-    "thank you very much",
-    "what time is it",
-    "never mind",
-    "turn on the lights",
-    "how is the weather",
-    "see you later",
-    "are you listening",
-    "hi anna",
-    "hey hannah",
-)
+    code: str
+    weight: float
+    voices: tuple[str, ...]
+    positive_variants: tuple[str, ...]
+    negative_phrases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelTrainingSpec:
+    """Fully resolved training specification for a single wake-word model."""
+
+    name: str
+    phrase: str
+    output: Path
+    models_dir: Path
+    voices_dir: Path
+    training_dir: Path
+    positive_samples: int
+    negative_samples: int
+    augmentation_rounds: int
+    layer_dim: int
+    n_blocks: int
+    dropout: float
+    epochs: int
+    batch_size: int
+    lr: float
+    max_negative_weight: float
+    target_fp_per_hour: float
+    skip_external_datasets: bool
+    seed: int
+    languages: tuple[LanguageTargetConfig, ...]
 
 
 @dataclass(frozen=True)
 class SynthesizedClip:
-    """16 kHz mono audio clip labeled with language metadata."""
+    """16 kHz mono audio clip labeled with language/region metadata."""
 
     audio: np.ndarray  # float32 in [-1, 1], 16 kHz
-    label: int  # 1 = positive ('aiona'), 0 = negative
-    language: str  # 'de', 'en', or 'noise'
+    label: int  # 1 = positive wake phrase, 0 = negative
+    language: str  # language/region code or 'noise'
 
 
 class WakeWordClassifier(nn.Module):
@@ -199,6 +184,192 @@ class WakeWordClassifier(nn.Module):
         for block in self.blocks:
             x = block(x)
         return self.last_act(self.last_layer(x))
+
+
+def _resolve_repo_path(raw_path: str | Path) -> Path:
+    path = Path(raw_path).expanduser()
+    return path if path.is_absolute() else REPO_ROOT / path
+
+
+def _default_positive_variants(phrase: str) -> tuple[str, ...]:
+    base = phrase.strip()
+    cap = base[:1].upper() + base[1:] if base else base
+    candidates = [base, f"{base}.", f"{base}!", f"{base}?", cap, f"{cap}!"]
+    return tuple(dict.fromkeys(c for c in candidates if c))
+
+
+def _load_config_file(config_path: Path) -> dict[str, Any]:
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Training configuration file not found: {config_path}")
+
+    raw_text = config_path.read_text(encoding="utf-8")
+    if config_path.suffix.lower() in {".yaml", ".yml"}:
+        data = yaml.safe_load(raw_text)
+    else:
+        data = json.loads(raw_text)
+
+    if not isinstance(data, dict):
+        raise ValueError(f"Configuration root must be an object/mapping: {config_path}")
+    return data
+
+
+def _resolve_language_target(
+    lang_code: str,
+    lang_override: dict[str, Any],
+    base_languages: dict[str, Any],
+    default_phrase: str,
+) -> LanguageTargetConfig:
+    base_entry = base_languages.get(lang_code, {})
+    if base_entry is None:
+        base_entry = {}
+    if not isinstance(base_entry, dict):
+        raise ValueError(f"Language definition '{lang_code}' must be an object.")
+    if not isinstance(lang_override, dict):
+        raise ValueError(f"Model language override for '{lang_code}' must be an object.")
+
+    weight = float(lang_override.get("weight", base_entry.get("weight", 1.0)))
+    if weight <= 0:
+        raise ValueError(f"Weight for language '{lang_code}' must be > 0 (got {weight}).")
+
+    voices_raw = lang_override.get("voices", base_entry.get("voices", []))
+    if not isinstance(voices_raw, list) or not voices_raw:
+        raise ValueError(
+            f"Language '{lang_code}' must define a non-empty 'voices' list (either globally or per model)."
+        )
+    voices = tuple(str(v) for v in voices_raw)
+
+    variants_raw = lang_override.get("positive_variants", base_entry.get("positive_variants"))
+    if variants_raw is None:
+        positive_variants = _default_positive_variants(default_phrase)
+    else:
+        if not isinstance(variants_raw, list) or not variants_raw:
+            raise ValueError(f"Language '{lang_code}' positive_variants must be a non-empty list.")
+        positive_variants = tuple(str(v) for v in variants_raw)
+
+    neg_raw = lang_override.get("negative_phrases", base_entry.get("negative_phrases", []))
+    if not isinstance(neg_raw, list):
+        raise ValueError(f"Language '{lang_code}' negative_phrases must be a list.")
+    negative_phrases = tuple(str(p) for p in neg_raw)
+
+    return LanguageTargetConfig(
+        code=lang_code,
+        weight=weight,
+        voices=voices,
+        positive_variants=positive_variants,
+        negative_phrases=negative_phrases,
+    )
+
+
+def _build_training_specs(
+    config_data: dict[str, Any],
+    cli_overrides: dict[str, Any],
+    selected_model_names: Optional[list[str]] = None,
+) -> list[ModelTrainingSpec]:
+    """Merge global settings, language presets, per-model overrides, and CLI flags."""
+    global_cfg = dict(DEFAULT_GLOBALS)
+    raw_global = config_data.get("global", {})
+    if raw_global is not None:
+        if not isinstance(raw_global, dict):
+            raise ValueError("'global' section in config must be an object.")
+        global_cfg.update(raw_global)
+
+    base_languages = config_data.get("languages", {})
+    if base_languages is None:
+        base_languages = {}
+    if not isinstance(base_languages, dict):
+        raise ValueError("'languages' section in config must be an object.")
+
+    raw_models = config_data.get("models", [])
+    if not isinstance(raw_models, list) or not raw_models:
+        raise ValueError("'models' section in config must be a non-empty list.")
+
+    selected_set = set(selected_model_names) if selected_model_names else None
+    all_names = {str(m.get("name", "")) for m in raw_models if isinstance(m, dict)}
+    if selected_set is not None:
+        unknown = sorted(selected_set - all_names)
+        if unknown:
+            raise ValueError(
+                f"Unknown model(s) requested: {', '.join(unknown)}. "
+                f"Available in config: {', '.join(sorted(n for n in all_names if n))}"
+            )
+
+    specs: list[ModelTrainingSpec] = []
+    for entry in raw_models:
+        if not isinstance(entry, dict):
+            raise ValueError("Each item in 'models' must be an object.")
+
+        name = str(entry.get("name", "")).strip()
+        if not name:
+            raise ValueError("Each model entry must define a non-empty 'name'.")
+
+        if selected_set is not None:
+            if name not in selected_set:
+                continue
+        elif not entry.get("enabled", True):
+            continue
+
+        merged = dict(global_cfg)
+        for key in GLOBAL_SETTING_KEYS:
+            if key in entry and entry[key] is not None:
+                merged[key] = entry[key]
+        for key, value in cli_overrides.items():
+            if value is not None and key != "output":
+                merged[key] = value
+
+        phrase = str(entry.get("phrase", name)).strip()
+        if not phrase:
+            raise ValueError(f"Model '{name}' must define a non-empty 'phrase'.")
+
+        models_dir = _resolve_repo_path(merged["models_dir"])
+        voices_dir = _resolve_repo_path(merged["voices_dir"])
+        training_dir = _resolve_repo_path(merged["training_dir"])
+
+        if cli_overrides.get("output") is not None:
+            output_path = _resolve_repo_path(cli_overrides["output"])
+        elif entry.get("output"):
+            output_path = _resolve_repo_path(entry["output"])
+        else:
+            output_path = models_dir / f"{name}.onnx"
+
+        model_langs_raw = entry.get("languages")
+        if not isinstance(model_langs_raw, dict) or not model_langs_raw:
+            raise ValueError(f"Model '{name}' must define a non-empty 'languages' mapping.")
+
+        languages = tuple(
+            _resolve_language_target(lang_code, lang_override, base_languages, phrase)
+            for lang_code, lang_override in model_langs_raw.items()
+        )
+
+        specs.append(
+            ModelTrainingSpec(
+                name=name,
+                phrase=phrase,
+                output=output_path,
+                models_dir=models_dir,
+                voices_dir=voices_dir,
+                training_dir=training_dir,
+                positive_samples=int(merged["positive_samples"]),
+                negative_samples=int(merged["negative_samples"]),
+                augmentation_rounds=int(merged["augmentation_rounds"]),
+                layer_dim=int(merged["layer_dim"]),
+                n_blocks=int(merged["n_blocks"]),
+                dropout=float(merged["dropout"]),
+                epochs=int(merged["epochs"]),
+                batch_size=int(merged["batch_size"]),
+                lr=float(merged["lr"]),
+                max_negative_weight=float(merged["max_negative_weight"]),
+                target_fp_per_hour=float(merged["target_fp_per_hour"]),
+                skip_external_datasets=bool(merged["skip_external_datasets"]),
+                seed=int(merged["seed"]),
+                languages=languages,
+            )
+        )
+
+    if cli_overrides.get("output") is not None and len(specs) > 1:
+        raise ValueError("--output can only be used when training a single model (use --model NAME).")
+    if not specs:
+        raise ValueError("No enabled models matched the selection.")
+    return specs
 
 
 def _ensure_shared_oww_models(models_dir: Path) -> tuple[Path, Path]:
@@ -364,7 +535,6 @@ def _load_real_fp_features(
     if raw.ndim != 2 or raw.shape[0] <= 32:
         return None, None
 
-    # Create non-overlapping/strided windows for train negatives and dense 1-step windows for FP/hr val
     split_idx = int(raw.shape[0] * 0.70)
     train_raw = raw[:split_idx]
     val_raw = raw[split_idx:]
@@ -381,7 +551,7 @@ def _load_real_fp_features(
 
 
 def _download_piper_voice(voice_rel_path: str, voices_dir: Path) -> Path:
-    """Download a Piper .onnx voice and its .onnx.json config from Hugging Face."""
+    """Download a Piper .onnx voice and its .onnx.json config from Hugging Face if missing."""
     voices_dir.mkdir(parents=True, exist_ok=True)
     onnx_local = voices_dir / voice_rel_path
     json_local = voices_dir / f"{voice_rel_path}.json"
@@ -407,12 +577,17 @@ def _load_piper_voices(
     voice_paths: Iterable[str],
     voices_dir: Path,
     label: str,
+    voice_cache: dict[Path, PiperVoice],
 ) -> list[PiperVoice]:
     voices: list[PiperVoice] = []
     for rel_path in voice_paths:
-        print(f"Preparing {label} Piper voice: {rel_path}", flush=True)
         local_path = _download_piper_voice(rel_path, voices_dir)
-        voices.append(PiperVoice.load(str(local_path)))
+        cached = voice_cache.get(local_path)
+        if cached is None:
+            print(f"Loading {label} Piper voice: {rel_path}", flush=True)
+            cached = PiperVoice.load(str(local_path))
+            voice_cache[local_path] = cached
+        voices.append(cached)
     return voices
 
 
@@ -511,20 +686,33 @@ def _trim_silence(audio: np.ndarray, threshold: float = 0.01) -> np.ndarray:
     return trimmed.astype(np.float32)
 
 
+def _allocate_counts(total: int, languages: tuple[LanguageTargetConfig, ...]) -> dict[str, int]:
+    """Allocate integer clip counts across languages proportionally to their weights."""
+    total_weight = sum(lang.weight for lang in languages)
+    raw = [(lang.code, total * (lang.weight / total_weight)) for lang in languages]
+    counts = {code: int(math.floor(val)) for code, val in raw}
+    remainder = total - sum(counts.values())
+    for code, val in sorted(raw, key=lambda item: item[1] - math.floor(item[1]), reverse=True):
+        if remainder <= 0:
+            break
+        counts[code] += 1
+        remainder -= 1
+    return counts
+
+
 def _generate_base_tts_clips(
-    de_voices: list[PiperVoice],
-    en_voices: list[PiperVoice],
-    de_positive_count: int,
-    en_positive_count: int,
-    de_negative_count: int,
-    en_negative_count: int,
+    spec: ModelTrainingSpec,
+    voices_by_lang: dict[str, list[PiperVoice]],
     rng: random.Random,
 ) -> list[SynthesizedClip]:
-    """Synthesize diverse German and English positive/negative speech clips."""
+    """Synthesize positive and negative speech clips across all configured languages/regions."""
     clips: list[SynthesizedClip] = []
     length_scales = (0.74, 0.85, 0.94, 1.0, 1.08, 1.18, 1.32)
     noise_scales = (0.45, 0.60, 0.667, 0.80, 0.92)
     noise_w_scales = (0.50, 0.70, 0.85, 1.0)
+
+    pos_counts = _allocate_counts(spec.positive_samples, spec.languages)
+    neg_counts = _allocate_counts(spec.negative_samples, spec.languages)
 
     def synthesize_batch(
         voices: list[PiperVoice],
@@ -534,7 +722,7 @@ def _generate_base_tts_clips(
         language: str,
         desc: str,
     ) -> None:
-        if count <= 0 or not voices:
+        if count <= 0 or not voices or not phrases:
             return
         for idx in tqdm(range(count), desc=desc):
             voice = voices[idx % len(voices)]
@@ -549,38 +737,25 @@ def _generate_base_tts_clips(
             if audio.size >= int(0.15 * SAMPLE_RATE):
                 clips.append(SynthesizedClip(audio=audio, label=label, language=language))
 
-    synthesize_batch(
-        de_voices,
-        POSITIVE_VARIANTS_DE,
-        de_positive_count,
-        label=1,
-        language="de",
-        desc="Synthesizing German positives",
-    )
-    synthesize_batch(
-        en_voices,
-        POSITIVE_VARIANTS_EN,
-        en_positive_count,
-        label=1,
-        language="en",
-        desc="Synthesizing English positives",
-    )
-    synthesize_batch(
-        de_voices,
-        NEGATIVE_PHRASES_DE,
-        de_negative_count,
-        label=0,
-        language="de",
-        desc="Synthesizing German negatives",
-    )
-    synthesize_batch(
-        en_voices,
-        NEGATIVE_PHRASES_EN,
-        en_negative_count,
-        label=0,
-        language="en",
-        desc="Synthesizing English negatives",
-    )
+    for lang in spec.languages:
+        voices = voices_by_lang[lang.code]
+        synthesize_batch(
+            voices,
+            lang.positive_variants,
+            pos_counts[lang.code],
+            label=1,
+            language=lang.code,
+            desc=f"[{spec.name}] Synthesizing {lang.code} positives",
+        )
+        synthesize_batch(
+            voices,
+            lang.negative_phrases,
+            neg_counts[lang.code],
+            label=0,
+            language=lang.code,
+            desc=f"[{spec.name}] Synthesizing {lang.code} negatives",
+        )
+
     return clips
 
 
@@ -603,7 +778,9 @@ def _augment_into_window(
     # Apply real MIT room impulse response (or synthetic echo fallback)
     if rirs and rng.random() < 0.70:
         rir = rng.choice(rirs)
-        audio = signal.fftconvolve(audio, rir, mode="full")[: audio.size + min(rir.size, 4800)].astype(np.float32)
+        audio = signal.fftconvolve(audio, rir, mode="full")[
+            : audio.size + min(rir.size, 4800)
+        ].astype(np.float32)
         peak = float(np.max(np.abs(audio)))
         if peak > 1e-6:
             audio = audio / peak
@@ -630,7 +807,6 @@ def _augment_into_window(
 
     window = np.zeros(CLIP_SAMPLES, dtype=np.float32)
     if clip.label == 1:
-        # Align positives near the end of the 2s window (matching streaming inference)
         max_end = CLIP_SAMPLES - rng.randint(400, 3600)
         start = max(0, max_end - audio.size)
     else:
@@ -703,8 +879,7 @@ def _generate_noise_windows(
 def _build_feature_dataset(
     base_clips: list[SynthesizedClip],
     augmentation_rounds: int,
-    german_weight: float,
-    english_weight: float,
+    languages: tuple[LanguageTargetConfig, ...],
     rirs: list[np.ndarray],
     backgrounds: list[np.ndarray],
     features_extractor: AudioFeatures,
@@ -715,10 +890,8 @@ def _build_feature_dataset(
     rng = random.Random(seed)
     np_rng = np.random.default_rng(seed)
 
-    # Normalize language positive weights so German receives the highest weight
-    max_lang_weight = max(german_weight, english_weight, 1e-6)
-    de_sample_weight = float(german_weight / max_lang_weight)
-    en_sample_weight = float(english_weight / max_lang_weight) if english_weight > 0 else 0.0
+    max_weight = max((lang.weight for lang in languages), default=1.0)
+    pos_weight_map = {lang.code: float(lang.weight / max_weight) for lang in languages}
 
     audio_windows: list[np.ndarray] = []
     labels: list[float] = []
@@ -728,10 +901,10 @@ def _build_feature_dataset(
         for clip in base_clips:
             audio_windows.append(_augment_into_window(clip, rirs, backgrounds, rng, np_rng))
             labels.append(float(clip.label))
-            if clip.language == "de":
-                sample_weights.append(de_sample_weight if clip.label == 1 else 1.0)
+            if clip.label == 1:
+                sample_weights.append(pos_weight_map.get(clip.language, 1.0))
             else:
-                sample_weights.append(en_sample_weight if clip.label == 1 else 1.0)
+                sample_weights.append(1.0)
 
     noise_count = max(64, len(audio_windows) // 4)
     noise_windows = _generate_noise_windows(noise_count, backgrounds, rng, np_rng)
@@ -758,7 +931,7 @@ def _build_feature_dataset(
 
 
 def _average_models(models: list[WakeWordClassifier]) -> WakeWordClassifier:
-    """Average state dicts of top-performing checkpoints (mirroring openWakeWord)."""
+    """Average state dicts of top-performing checkpoints."""
     averaged = copy.deepcopy(models[0])
     state = averaged.state_dict()
     for key in state:
@@ -801,20 +974,15 @@ def _train_classifier_multistage(
     y_val: np.ndarray,
     fp_val_windows: Optional[np.ndarray],
     fp_val_hours: float,
-    layer_dim: int,
-    n_blocks: int,
-    stage_epochs: tuple[int, int, int],
-    batch_size: int,
-    base_lr: float,
-    max_negative_weight: float,
-    target_fp_per_hour: float,
+    spec: ModelTrainingSpec,
 ) -> WakeWordClassifier:
     """Run multi-stage training with hard-example mining, dynamic negative weighting, and checkpoint averaging."""
     device = torch.device("cpu")
     model = WakeWordClassifier(
         input_shape=(X_train.shape[1], X_train.shape[2]),
-        layer_dim=layer_dim,
-        n_blocks=n_blocks,
+        layer_dim=spec.layer_dim,
+        n_blocks=spec.n_blocks,
+        dropout=spec.dropout,
     ).to(device)
     bce = nn.BCELoss(reduction="none")
 
@@ -823,23 +991,28 @@ def _train_classifier_multistage(
         torch.from_numpy(y_train).unsqueeze(1),
         torch.from_numpy(w_train).unsqueeze(1),
     )
-    loader = DataLoader(dataset, batch_size=min(batch_size, len(dataset)), shuffle=True, num_workers=0)
+    loader = DataLoader(dataset, batch_size=min(spec.batch_size, len(dataset)), shuffle=True, num_workers=0)
     X_val_t = torch.from_numpy(X_val).to(device)
 
-    # Balance base class exposure before applying negative-weight schedule
     pos_count = max(1, int((y_train == 1.0).sum()))
     neg_count = max(1, int((y_train == 0.0).sum()))
     pos_balance_boost = max(1.0, (neg_count / pos_count) * 0.35)
 
+    stage_epochs = (
+        spec.epochs,
+        max(1, spec.epochs // 2),
+        max(1, (spec.epochs * 2) // 5),
+    )
+    stage_lrs = (spec.lr, spec.lr / 3.0, spec.lr / 10.0)
+
     checkpoints: list[tuple[WakeWordClassifier, float, float, float]] = []
-    cur_neg_weight_max = max_negative_weight
-    stage_lrs = (base_lr, base_lr / 3.0, base_lr / 10.0)
+    cur_neg_weight_max = spec.max_negative_weight
 
     for stage_idx, (epochs, lr) in enumerate(zip(stage_epochs, stage_lrs), start=1):
         if epochs <= 0:
             continue
         print(
-            f"\n--- Stage {stage_idx}/3 (epochs={epochs}, lr={lr:.1e}, max_neg_weight={cur_neg_weight_max:.1f}) ---",
+            f"\n[{spec.name}] Stage {stage_idx}/3 (epochs={epochs}, lr={lr:.1e}, max_neg_weight={cur_neg_weight_max:.1f})",
             flush=True,
         )
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -857,7 +1030,6 @@ def _train_classifier_multistage(
                 optimizer.zero_grad()
                 preds = model(xb)
 
-                # Hard-example mining (focus on errors & borderline samples like openWakeWord train.py)
                 y_flat = yb.squeeze(1)
                 p_flat = preds.squeeze(1)
                 keep = ((y_flat == 0.0) & (p_flat >= 0.001)) | ((y_flat == 1.0) & (p_flat < 0.999))
@@ -886,7 +1058,6 @@ def _train_classifier_multistage(
                     val_preds = model(X_val_t).squeeze(1).numpy()
 
                 pos_mask = y_val == 1.0
-                neg_mask = y_val == 0.0
                 val_recall = float((val_preds[pos_mask] >= 0.5).mean()) if np.any(pos_mask) else 0.0
                 val_acc = float(((val_preds >= 0.5) == (y_val == 1.0)).mean())
                 fp_hr = _evaluate_fp_per_hour(model, fp_val_windows, fp_val_hours)
@@ -900,10 +1071,9 @@ def _train_classifier_multistage(
                     flush=True,
                 )
 
-        if best_stage_fp_hr > target_fp_per_hour:
+        if best_stage_fp_hr > spec.target_fp_per_hour:
             cur_neg_weight_max *= 2.0
 
-    # Merge top checkpoints while guarding against degenerate zero-recall checkpoints
     accs = np.array([c[1] for c in checkpoints], dtype=np.float32)
     recalls = np.array([c[2] for c in checkpoints], dtype=np.float32)
     fp_hrs = np.array([c[3] for c in checkpoints], dtype=np.float32)
@@ -925,7 +1095,7 @@ def _train_classifier_multistage(
         best_idx = int(np.argmax(recalls - 0.05 * fp_hrs))
         selected = [checkpoints[best_idx][0]]
 
-    print(f"Averaging {len(selected)} top checkpoint(s) out of {len(checkpoints)}.", flush=True)
+    print(f"[{spec.name}] Averaging {len(selected)} top checkpoint(s) out of {len(checkpoints)}.", flush=True)
     return _average_models(selected)
 
 
@@ -949,30 +1119,27 @@ def _export_onnx(model: WakeWordClassifier, output_path: Path) -> None:
 
 
 def _evaluate_exported_onnx(
-    output_path: Path,
+    spec: ModelTrainingSpec,
     melspec_path: Path,
     embedding_path: Path,
     val_clips: list[SynthesizedClip],
     rirs: list[np.ndarray],
     backgrounds: list[np.ndarray],
-    seed: int,
 ) -> None:
     """Verify the exported ONNX model through openWakeWord's streaming inference pipeline."""
     oww = OwwInferenceModel(
-        wakeword_models=[str(output_path)],
+        wakeword_models=[str(spec.output)],
         melspec_model_path=str(melspec_path),
         embedding_model_path=str(embedding_path),
         inference_framework="onnx",
     )
     model_key = next(iter(oww.models.keys()))
-    rng = random.Random(seed + 999)
-    np_rng = np.random.default_rng(seed + 999)
+    rng = random.Random(spec.seed + 999)
+    np_rng = np.random.default_rng(spec.seed + 999)
 
+    lang_codes = [lang.code for lang in spec.languages]
     results: dict[tuple[int, str], list[float]] = {
-        (1, "de"): [],
-        (1, "en"): [],
-        (0, "de"): [],
-        (0, "en"): [],
+        (label, code): [] for label in (1, 0) for code in lang_codes
     }
 
     for clip in val_clips:
@@ -990,179 +1157,51 @@ def _evaluate_exported_onnx(
         arr = np.asarray(scores, dtype=np.float32)
         return f"{float((arr >= 0.5).mean()):.3f} (mean_score={float(arr.mean()):.3f}, n={len(scores)})"
 
-    print(f"\nExported model verification ({output_path}):", flush=True)
-    print(f"  German positive recall (@0.5):  {summarize(results[(1, 'de')])}", flush=True)
-    print(f"  English positive recall (@0.5): {summarize(results[(1, 'en')])}", flush=True)
-    print(f"  German negative FP (@0.5):      {summarize(results[(0, 'de')])}", flush=True)
-    print(f"  English negative FP (@0.5):     {summarize(results[(0, 'en')])}", flush=True)
+    print(f"\nExported model verification ({spec.output}):", flush=True)
+    for code in lang_codes:
+        print(f"  [{code}] positive recall (@0.5): {summarize(results[(1, code)])}", flush=True)
+        print(f"  [{code}] negative FP (@0.5):     {summarize(results[(0, code)])}", flush=True)
 
 
-def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Generate synthetic German (primary) & English (secondary) speech and train a high-accuracy openWakeWord ONNX model for 'aiona'."
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help=f"Output ONNX model path (default: {DEFAULT_OUTPUT_PATH})",
-    )
-    parser.add_argument(
-        "--models-dir",
-        type=Path,
-        default=DEFAULT_MODELS_DIR,
-        help=f"Directory containing shared openWakeWord ONNX feature models (default: {DEFAULT_MODELS_DIR})",
-    )
-    parser.add_argument(
-        "--voices-dir",
-        type=Path,
-        default=DEFAULT_VOICES_DIR,
-        help=f"Cache directory for downloaded Piper voices (default: {DEFAULT_VOICES_DIR})",
-    )
-    parser.add_argument(
-        "--training-dir",
-        type=Path,
-        default=DEFAULT_TRAINING_DIR,
-        help=f"Cache directory for RIR, ESC-50 noise, and FP validation datasets (default: {DEFAULT_TRAINING_DIR})",
-    )
-    parser.add_argument(
-        "--german-weight",
-        type=float,
-        default=0.75,
-        help="Sampling and loss weight for German pronunciation (default: 0.75)",
-    )
-    parser.add_argument(
-        "--english-weight",
-        type=float,
-        default=0.25,
-        help="Sampling and loss weight for English pronunciation (default: 0.25)",
-    )
-    parser.add_argument(
-        "--positive-samples",
-        type=int,
-        default=2000,
-        help="Total base TTS positive clips before augmentation rounds (default: 2000)",
-    )
-    parser.add_argument(
-        "--negative-samples",
-        type=int,
-        default=3000,
-        help="Total base TTS adversarial negative clips before augmentation rounds (default: 3000)",
-    )
-    parser.add_argument(
-        "--augmentation-rounds",
-        type=int,
-        default=6,
-        help="Number of augmented 2s windows generated per base TTS clip (default: 6)",
-    )
-    parser.add_argument(
-        "--layer-dim",
-        type=int,
-        default=128,
-        help="Hidden layer dimension of the DNN classifier (default: 128)",
-    )
-    parser.add_argument(
-        "--n-blocks",
-        type=int,
-        default=2,
-        help="Number of FCN blocks in the DNN classifier (default: 2)",
-    )
-    parser.add_argument(
-        "--epochs",
-        type=int,
-        default=50,
-        help="Stage 1 epochs; Stage 2 & 3 scale from this (default: 50)",
-    )
-    parser.add_argument(
-        "--batch-size",
-        type=int,
-        default=128,
-        help="Training batch size (default: 128)",
-    )
-    parser.add_argument(
-        "--lr",
-        type=float,
-        default=3e-4,
-        help="Stage 1 peak learning rate (default: 3e-4)",
-    )
-    parser.add_argument(
-        "--max-negative-weight",
-        type=float,
-        default=4.0,
-        help="Initial max negative loss multiplier ramped during training (default: 4.0)",
-    )
-    parser.add_argument(
-        "--target-fp-per-hour",
-        type=float,
-        default=0.2,
-        help="Target false-positives per hour on real speech/music validation data (default: 0.2)",
-    )
-    parser.add_argument(
-        "--skip-external-datasets",
-        action="store_true",
-        help="Skip downloading MIT RIR, ESC-50 noise, and validation_set_features.npy (faster offline mode)",
-    )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random seed (default: 42)",
-    )
-    return parser.parse_args(argv)
+def _train_single_model(
+    spec: ModelTrainingSpec,
+    shared_cache: dict[tuple[Path, bool], dict[str, Any]],
+    voice_cache: dict[Path, PiperVoice],
+) -> None:
+    """Train and export one model according to its resolved ModelTrainingSpec."""
+    random.seed(spec.seed)
+    np.random.seed(spec.seed)
+    torch.manual_seed(spec.seed)
 
-
-def main(argv: Optional[list[str]] = None) -> int:
-    args = _parse_args(argv)
-
-    if args.german_weight <= 0 or args.english_weight < 0:
-        print("Error: --german-weight must be > 0 and --english-weight must be >= 0.", file=sys.stderr)
-        return 2
-    if args.german_weight <= args.english_weight:
-        print(
-            "Error: --german-weight must be greater than --english-weight so German has the highest weight.",
-            file=sys.stderr,
-        )
-        return 2
-
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-
-    total_weight = args.german_weight + args.english_weight
-    de_ratio = args.german_weight / total_weight
-    de_pos = max(1, round(args.positive_samples * de_ratio))
-    en_pos = max(0, args.positive_samples - de_pos)
-    de_neg = max(1, round(args.negative_samples * de_ratio))
-    en_neg = max(0, args.negative_samples - de_neg)
-
+    lang_summary = ", ".join(f"{lang.code}={lang.weight:.2f}" for lang in spec.languages)
     print(
-        f"Training high-accuracy 'aiona' wake-word model "
-        f"(German weight={args.german_weight:.2f}, English weight={args.english_weight:.2f}, "
-        f"positives={args.positive_samples}x{args.augmentation_rounds}, "
-        f"negatives={args.negative_samples}x{args.augmentation_rounds})",
+        f"\n=== Training '{spec.name}' (phrase='{spec.phrase}', languages=[{lang_summary}], "
+        f"positives={spec.positive_samples}x{spec.augmentation_rounds}, "
+        f"negatives={spec.negative_samples}x{spec.augmentation_rounds}) ===",
         flush=True,
     )
 
-    melspec_path, embedding_path = _ensure_shared_oww_models(args.models_dir)
-    de_voices = _load_piper_voices(GERMAN_VOICE_PATHS, args.voices_dir, "German")
-    en_voices = _load_piper_voices(ENGLISH_VOICE_PATHS, args.voices_dir, "English") if en_pos > 0 else []
+    melspec_path, embedding_path = _ensure_shared_oww_models(spec.models_dir)
+    voices_by_lang = {
+        lang.code: _load_piper_voices(lang.voices, spec.voices_dir, lang.code, voice_cache)
+        for lang in spec.languages
+    }
 
-    rirs = _load_mit_rirs(args.training_dir, args.skip_external_datasets)
-    backgrounds = _load_esc50_backgrounds(args.training_dir, args.skip_external_datasets)
-    real_neg_train, real_fp_val = _load_real_fp_features(args.training_dir, args.skip_external_datasets)
+    cache_key = (spec.training_dir, spec.skip_external_datasets)
+    if cache_key not in shared_cache:
+        shared_cache[cache_key] = {
+            "rirs": _load_mit_rirs(spec.training_dir, spec.skip_external_datasets),
+            "backgrounds": _load_esc50_backgrounds(spec.training_dir, spec.skip_external_datasets),
+            "fp_features": _load_real_fp_features(spec.training_dir, spec.skip_external_datasets),
+        }
 
-    rng = random.Random(args.seed)
-    base_clips = _generate_base_tts_clips(
-        de_voices=de_voices,
-        en_voices=en_voices,
-        de_positive_count=de_pos,
-        en_positive_count=en_pos,
-        de_negative_count=de_neg,
-        en_negative_count=en_neg,
-        rng=rng,
-    )
+    rirs = shared_cache[cache_key]["rirs"]
+    backgrounds = shared_cache[cache_key]["backgrounds"]
+    real_neg_train, real_fp_val = shared_cache[cache_key]["fp_features"]
 
-    # Split base clips cleanly before augmentation so train and val share no base utterances
+    rng = random.Random(spec.seed)
+    base_clips = _generate_base_tts_clips(spec, voices_by_lang, rng)
+
     rng.shuffle(base_clips)
     val_split = max(20, len(base_clips) // 5)
     val_clips = base_clips[:val_split]
@@ -1174,40 +1213,32 @@ def main(argv: Optional[list[str]] = None) -> int:
         inference_framework="onnx",
     )
 
-    print("Augmenting and extracting openWakeWord embeddings for training set...", flush=True)
+    print(f"[{spec.name}] Augmenting and extracting openWakeWord training embeddings...", flush=True)
     X_train, y_train, w_train = _build_feature_dataset(
         base_clips=train_clips,
-        augmentation_rounds=args.augmentation_rounds,
-        german_weight=args.german_weight,
-        english_weight=args.english_weight,
+        augmentation_rounds=spec.augmentation_rounds,
+        languages=spec.languages,
         rirs=rirs,
         backgrounds=backgrounds,
         features_extractor=features_extractor,
-        seed=args.seed,
+        seed=spec.seed,
         extra_neg_features=real_neg_train,
     )
 
-    print("Augmenting and extracting openWakeWord embeddings for validation set...", flush=True)
+    print(f"[{spec.name}] Augmenting and extracting openWakeWord validation embeddings...", flush=True)
     X_val, y_val, _ = _build_feature_dataset(
         base_clips=val_clips,
-        augmentation_rounds=max(1, args.augmentation_rounds // 3),
-        german_weight=args.german_weight,
-        english_weight=args.english_weight,
+        augmentation_rounds=max(1, spec.augmentation_rounds // 3),
+        languages=spec.languages,
         rirs=rirs,
         backgrounds=backgrounds,
         features_extractor=features_extractor,
-        seed=args.seed + 1,
+        seed=spec.seed + 1,
     )
 
     fp_val_hours = OWW_VAL_TOTAL_HOURS * 0.30 if real_fp_val is not None else 0.0
-    stage_epochs = (
-        args.epochs,
-        max(1, args.epochs // 2),
-        max(1, (args.epochs * 2) // 5),
-    )
-
     print(
-        f"Training classifier on {X_train.shape[0]} train / {X_val.shape[0]} val examples...",
+        f"[{spec.name}] Training classifier on {X_train.shape[0]} train / {X_val.shape[0]} val examples...",
         flush=True,
     )
     model = _train_classifier_multistage(
@@ -1218,26 +1249,128 @@ def main(argv: Optional[list[str]] = None) -> int:
         y_val=y_val,
         fp_val_windows=real_fp_val,
         fp_val_hours=fp_val_hours,
-        layer_dim=args.layer_dim,
-        n_blocks=args.n_blocks,
-        stage_epochs=stage_epochs,
-        batch_size=args.batch_size,
-        base_lr=args.lr,
-        max_negative_weight=args.max_negative_weight,
-        target_fp_per_hour=args.target_fp_per_hour,
+        spec=spec,
     )
 
-    _export_onnx(model, args.output)
+    _export_onnx(model, spec.output)
     _evaluate_exported_onnx(
-        output_path=args.output,
+        spec=spec,
         melspec_path=melspec_path,
         embedding_path=embedding_path,
         val_clips=val_clips,
         rirs=rirs,
         backgrounds=backgrounds,
-        seed=args.seed,
     )
-    print(f"\nSaved custom wake-word model to {args.output}", flush=True)
+    print(f"\nSaved custom wake-word model to {spec.output}", flush=True)
+
+
+def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Train custom openWakeWord ONNX wake-word models using global and "
+            "language/region-specific settings from a configuration file."
+        )
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_CONFIG_PATH,
+        help=f"Path to JSON/YAML training configuration file (default: {DEFAULT_CONFIG_PATH})",
+    )
+    parser.add_argument(
+        "-m",
+        "--model",
+        dest="models",
+        action="append",
+        default=None,
+        help="Train only the named model entry from the config (repeatable).",
+    )
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="List all models defined in the config file and exit.",
+    )
+    parser.add_argument("--output", type=Path, default=None, help="Override output ONNX path (single model only)")
+    parser.add_argument("--models-dir", type=Path, default=None, help="Override shared openWakeWord models directory")
+    parser.add_argument("--voices-dir", type=Path, default=None, help="Override Piper voices cache directory")
+    parser.add_argument("--training-dir", type=Path, default=None, help="Override training datasets cache directory")
+    parser.add_argument("--positive-samples", type=int, default=None, help="Override base positive sample count")
+    parser.add_argument("--negative-samples", type=int, default=None, help="Override base negative sample count")
+    parser.add_argument("--augmentation-rounds", type=int, default=None, help="Override augmentation rounds per clip")
+    parser.add_argument("--layer-dim", type=int, default=None, help="Override DNN hidden layer dimension")
+    parser.add_argument("--n-blocks", type=int, default=None, help="Override number of FCN blocks")
+    parser.add_argument("--epochs", type=int, default=None, help="Override Stage 1 epochs")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override training batch size")
+    parser.add_argument("--lr", type=float, default=None, help="Override Stage 1 peak learning rate")
+    parser.add_argument("--max-negative-weight", type=float, default=None, help="Override max negative loss multiplier")
+    parser.add_argument("--target-fp-per-hour", type=float, default=None, help="Override target FP/hr threshold")
+    parser.add_argument(
+        "--skip-external-datasets",
+        action="store_true",
+        default=None,
+        help="Skip downloading MIT RIR, ESC-50 noise, and validation_set_features.npy",
+    )
+    parser.add_argument("--seed", type=int, default=None, help="Override random seed")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = _parse_args(argv)
+
+    cli_overrides: dict[str, Any] = {
+        "output": args.output,
+        "models_dir": args.models_dir,
+        "voices_dir": args.voices_dir,
+        "training_dir": args.training_dir,
+        "positive_samples": args.positive_samples,
+        "negative_samples": args.negative_samples,
+        "augmentation_rounds": args.augmentation_rounds,
+        "layer_dim": args.layer_dim,
+        "n_blocks": args.n_blocks,
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "lr": args.lr,
+        "max_negative_weight": args.max_negative_weight,
+        "target_fp_per_hour": args.target_fp_per_hour,
+        "skip_external_datasets": args.skip_external_datasets,
+        "seed": args.seed,
+    }
+
+    try:
+        config_path = _resolve_repo_path(args.config)
+        config_data = _load_config_file(config_path)
+
+        if args.list_models:
+            all_specs = _build_training_specs(config_data, {}, selected_model_names=[
+                str(m.get("name", "")) for m in config_data.get("models", []) if isinstance(m, dict)
+            ])
+            raw_by_name = {
+                str(m.get("name", "")): m
+                for m in config_data.get("models", [])
+                if isinstance(m, dict)
+            }
+            print(f"Configured models in {config_path}:")
+            for spec in all_specs:
+                enabled = raw_by_name.get(spec.name, {}).get("enabled", True)
+                langs = ", ".join(f"{l.code}:{l.weight:.2f}" for l in spec.languages)
+                status = "enabled" if enabled else "disabled"
+                print(f"  - {spec.name} ({status}) | phrase='{spec.phrase}' | languages=[{langs}] -> {spec.output}")
+            return 0
+
+        specs = _build_training_specs(
+            config_data=config_data,
+            cli_overrides=cli_overrides,
+            selected_model_names=args.models,
+        )
+    except (FileNotFoundError, ValueError, json.JSONDecodeError, yaml.YAMLError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    shared_cache: dict[tuple[Path, bool], dict[str, Any]] = {}
+    voice_cache: dict[Path, PiperVoice] = {}
+    for spec in specs:
+        _train_single_model(spec, shared_cache, voice_cache)
+
     return 0
 
 

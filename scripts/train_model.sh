@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#   ___  _
+#  / _ \(_)
+# / /_\ \_  ___  _ __   __ _
+# |  _  | |/ _ \| '_ \ / _` |
+# | | | | | (_) | | | | (_| |
+# \_| |_/_|\___/|_| |_|\__,_|
+#
+# Copyright (c) Dirk Helbig. All rights reserved.
+#
+
+# Stop script on NZEC
+set -e
+# Stop script if unbound variable found (use ${var:-} if intentional)
+set -u
+# By default cmd1 | cmd2 returns exit code of cmd2 regardless of cmd1 success
+# This is causing it to fail
+set -o pipefail
+
+if [ -n "${BASH_VERSION:-}" ]; then
+    script_path="${BASH_SOURCE[0]}"
+elif [ -n "${ZSH_VERSION:-}" ]; then
+    # Evaluated so bash does not parse zsh-specific parameter flags
+    eval 'script_path="${(%):-%x}"'
+else
+    script_path="$0"
+fi
+
+script_dir="$(cd -- "$(dirname -- "$script_path")" >/dev/null 2>&1 && pwd -P)"
+repo_root="$(cd -- "$script_dir/.." >/dev/null 2>&1 && pwd -P)"
+
+cd "$repo_root"
+
+# shellcheck disable=SC1091
+source "$repo_root/Charon/scripts/activate_env.sh"
+
+python -m pip install --upgrade \
+    pip \
+    setuptools \
+    wheel \
+    openwakeword \
+    onnxruntime \
+    numpy \
+    scipy \
+    tqdm \
+    requests \
+    piper-tts \
+    torch \
+    onnx \
+    onnxscript \
+    huggingface-hub \
+    pyyaml
+
+python "$repo_root/services/wakeword/train_model.py" "$@"

@@ -1,0 +1,179 @@
+{
+  "global": {
+    "models_dir": "models/wakeword",
+    "voices_dir": "models/piper_voices",
+    "training_dir": "models/training",
+    "positive_samples": 2000,
+    "negative_samples": 3000,
+    "augmentation_rounds": 6,
+    "layer_dim": 128,
+    "n_blocks": 2,
+    "dropout": 0.1,
+    "epochs": 50,
+    "batch_size": 128,
+    "lr": 0.0003,
+    "max_negative_weight": 4.0,
+    "target_fp_per_hour": 0.2,
+    "skip_external_datasets": false,
+    "seed": 42
+  },
+  "languages": {
+    "de": {
+      "voices": [
+        "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+        "de/de_DE/kerstin/low/de_DE-kerstin-low.onnx",
+        "de/de_DE/karlsson/low/de_DE-karlsson-low.onnx",
+        "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+        "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx"
+      ],
+      "negative_phrases": [
+        "iona",
+        "fiona",
+        "jona",
+        "leona",
+        "mona",
+        "ramona",
+        "simona",
+        "ilona",
+        "alona",
+        "arona",
+        "verona",
+        "corona",
+        "persona",
+        "aorta",
+        "aioli",
+        "majoran",
+        "anna",
+        "johanna",
+        "helena",
+        "elena",
+        "einmal",
+        "einer",
+        "eine",
+        "einen",
+        "keine ahnung",
+        "guten morgen",
+        "guten abend",
+        "wie spät ist es",
+        "danke schön",
+        "ja genau",
+        "ich weiß nicht",
+        "was gibt es neues",
+        "kannst du mir helfen",
+        "schalte das licht ein",
+        "wie wird das wetter",
+        "ich bin zu hause",
+        "auf wiedersehen",
+        "hallo anna",
+        "hey johanna",
+        "was machst du heute",
+        "es ist alles gut"
+      ]
+    },
+    "en": {
+      "voices": [
+        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en/en_US/amy/medium/en_US-amy-medium.onnx",
+        "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+        "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+      ],
+      "negative_phrases": [
+        "iona",
+        "fiona",
+        "winona",
+        "savannah",
+        "daytona",
+        "arizona",
+        "persona",
+        "verona",
+        "corona",
+        "aorta",
+        "aioli",
+        "i own a",
+        "eye on a",
+        "i don't know",
+        "hello there",
+        "good morning",
+        "thank you very much",
+        "what time is it",
+        "never mind",
+        "turn on the lights",
+        "how is the weather",
+        "see you later",
+        "are you listening",
+        "hi anna",
+        "hey hannah"
+      ]
+    },
+    "en_US": {
+      "voices": [
+        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en/en_US/amy/medium/en_US-amy-medium.onnx",
+        "en/en_US/ryan/medium/en_US-ryan-medium.onnx"
+      ],
+      "negative_phrases": [
+        "iona",
+        "fiona",
+        "winona",
+        "savannah",
+        "daytona",
+        "arizona",
+        "persona",
+        "i own a",
+        "eye on a",
+        "i don't know",
+        "hello there",
+        "good morning",
+        "what time is it"
+      ]
+    },
+    "en_GB": {
+      "voices": [
+        "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+      ],
+      "negative_phrases": [
+        "iona",
+        "fiona",
+        "persona",
+        "verona",
+        "corona",
+        "i own a",
+        "hello there",
+        "good morning",
+        "what time is it"
+      ]
+    }
+  },
+  "models": [
+    {
+      "name": "aiona",
+      "enabled": true,
+      "output": "models/wakeword/aiona.onnx",
+      "phrase": "aiona",
+      "languages": {
+        "de": {
+          "weight": 0.75,
+          "positive_variants": [
+            "aiona",
+            "aiona.",
+            "aiona!",
+            "aiona?",
+            "Aiona",
+            "Aiona!"
+          ]
+        },
+        "en": {
+          "weight": 0.25,
+          "positive_variants": [
+            "aiona",
+            "aiona.",
+            "aiona!",
+            "aiona?",
+            "Aiona",
+            "Aiona!"
+          ]
+        }
+      }
+    }
+  ]
+}
