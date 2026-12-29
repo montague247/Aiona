@@ -29,7 +29,7 @@ fi
 script_dir="$(cd -- "$(dirname -- "$script_path")" >/dev/null 2>&1 && pwd -P)"
 cd "$script_dir"
 
-source "$script_dir/activate_env.sh"
+source "$script_dir/Charon/scripts/activate_env.sh"
 
 python -m pip install --upgrade \
     pip \
