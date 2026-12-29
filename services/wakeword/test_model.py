@@ -31,7 +31,7 @@ SHARED_ONNX_FILENAMES = {
 }
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "openwakeword"
+DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "wakeword"
 
 
 @dataclass(frozen=True)

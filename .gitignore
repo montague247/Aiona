@@ -63,4 +63,4 @@ __pycache__/
 .pytest_cache/
 
 # Downloaded openWakeWord models
-models/openwakeword/
+models/wakeword/
