@@ -119,6 +119,10 @@ def resolve_model_spec(
         return None, in_models_dir, in_models_dir.stem
 
     normalized = _normalize_model_name(model_spec)
+    local_onnx = models_dir / f"{normalized}.onnx"
+    if local_onnx.is_file():
+        return None, local_onnx, _format_model_name(normalized)
+
     if normalized in openwakeword.MODELS:
         onnx_filename = Path(openwakeword.MODELS[normalized]["download_url"]).with_suffix(".onnx").name
         return normalized, models_dir / onnx_filename, _format_model_name(normalized)
