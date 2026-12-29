@@ -62,5 +62,5 @@ __pycache__/
 *$py.class
 .pytest_cache/
 
-# Downloaded Piper models
-models/piper_voices/
+# Ignore some model files
+models/piper_voices/.cache/
