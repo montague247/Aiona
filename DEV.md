@@ -25,7 +25,11 @@ Aiona/
 ├── scripts/
 │   └── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
 ├── lists/                       # Homebrew formula & cask snapshots
+├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
 ├── Charon/                      # Shared submodule (scripts/activate_env.sh, update_dev.sh)
+├── Directory.Build.props        # Shared NuGet metadata & Nerdbank.GitVersioning setup
+├── version.json                 # Global SemVer major.minor.patch configuration
+├── release.sh                   # Interactive SemVer release & tag helper
 ├── BANNER                       # ASCII banner printed by Charon/scripts/activate_env.sh
 └── update_dev.sh                # Full local environment update (.venv, Python, Homebrew, .NET)
 ```
@@ -164,3 +168,17 @@ PYTHONPATH=services python -m wakeword -m models/wakeword/aiona.onnx
 - `--debounce`: Minimum seconds between repeated detections (default: `2.0`).
 - `--device`: Optional `sounddevice` input device index or name.
 - `--continuous`: Keep listening after an activation instead of exiting on the first match.
+
+---
+
+## Versioning & Releases
+
+All `.NET` libraries (`Aiona.Core`) use Semantic Versioning 2.0 via **Nerdbank.GitVersioning** configured in [version.json](version.json) and [Directory.Build.props](Directory.Build.props). Non-library executables (`Aiona.Console`) set `<IsPackable>false</IsPackable>` so only libraries are packed into `.nupkg` artifacts.
+
+To create and push a SemVer release (`v*` tag, triggering [.github/workflows/release.yml](.github/workflows/release.yml)):
+
+```bash
+./release.sh
+```
+
+CI checks ([.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) and [.github/workflows/codeql.yml](.github/workflows/codeql.yml)) run on pushes and pull requests to `main`.

@@ -1,0 +1,60 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      # Checkout (full history and tags for Nerdbank.GitVersioning SemVer calculation)
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Setup .NET
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # Restore + Build + Test + Pack .NET
+      - name: Restore .NET
+        run: dotnet restore ./src
+      - name: Build .NET
+        run: dotnet build ./src --configuration Release --no-restore
+      - name: Test .NET
+        run: dotnet test ./src --configuration Release --no-build --verbosity normal
+      - name: Pack .NET Libraries
+        run: dotnet pack ./src --configuration Release --no-build --output ./artifacts/packages
+
+  validate-python-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Validate Wake-Word Config
+        run: python -m json.tool ./config/wakeword_training.json >/dev/null
+
+      - name: Compile Python Services
+        run: python -m py_compile ./services/wakeword/*.py
+
+      - name: Validate Shell Scripts
+        run: bash -n ./scripts/*.sh ./update_dev.sh ./release.sh

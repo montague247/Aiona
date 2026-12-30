@@ -1,0 +1,183 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    outputs:
+      semver_full: ${{ steps.validate_version.outputs.semver_full }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate SemVer Tag & version.json
+        id: validate_version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          semver_regex='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(\+([0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*))?$'
+          if [[ ! "$TAG_NAME" =~ $semver_regex ]]; then
+            echo "::error::Tag '$TAG_NAME' does not match SemVer 2.0 (expected vMAJOR.MINOR.PATCH[-PRERELEASE][+BUILD])."
+            exit 1
+          fi
+
+          if [[ ! -f version.json ]]; then
+            echo "::error::Missing root version.json file."
+            exit 1
+          fi
+
+          tag_without_v="${TAG_NAME#v}"
+          tag_core="${tag_without_v%%+*}"
+          json_version="$(jq -r '.version // empty' version.json)"
+
+          if [[ -z "$json_version" ]]; then
+            echo "::error::Missing 'version' field in version.json."
+            exit 1
+          fi
+
+          if [[ "$tag_core" != "$json_version" ]]; then
+            echo "::error::Tag version '$tag_core' (from '$TAG_NAME') does not match version.json version '$json_version'."
+            exit 1
+          fi
+
+          short_sha="$(git rev-parse --short=10 HEAD)"
+          semver_full="${tag_core}+${short_sha}"
+          echo "semver_full=$semver_full" >> "$GITHUB_OUTPUT"
+          echo "Validated SemVer tag: $TAG_NAME (SemVer: $semver_full)"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore .NET
+        run: dotnet restore ./src
+
+      - name: Build .NET
+        run: dotnet build ./src --configuration Release --no-restore
+
+      - name: Test .NET
+        run: dotnet test ./src --configuration Release --no-build --verbosity normal
+
+      - name: Pack .NET Libraries
+        run: dotnet pack ./src --configuration Release --no-build --output ./artifacts/packages
+
+      - name: Upload NuGet Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: ./artifacts/packages/*.nupkg
+          if-no-files-found: error
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Validate Wake-Word Config & Python Services
+        run: |
+          python -m json.tool ./config/wakeword_training.json >/dev/null
+          python -m py_compile ./services/wakeword/*.py
+
+  release:
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download NuGet Packages
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: ./artifacts/packages
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+          SEMVER_FULL: ${{ needs.build-test.outputs.semver_full }}
+        run: |
+          args=(
+            "$TAG_NAME"
+            --repo "$REPO"
+            --title "$TAG_NAME"
+            --notes "SemVer: \`$SEMVER_FULL\`"
+            --generate-notes
+            --verify-tag
+          )
+          if [[ "$TAG_NAME" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}" ./artifacts/packages/*.nupkg
+
+  publish-packages:
+    needs: [build-test, release]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download NuGet Packages
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: ./artifacts/packages
+
+      - name: Publish to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          dotnet nuget push "./artifacts/packages/*.nupkg" \
+            --source "https://nuget.pkg.github.com/${OWNER}/index.json" \
+            --api-key "${GH_TOKEN}" \
+            --skip-duplicate
+
+      - name: Check NuGet.org Configuration
+        id: nuget_config
+        env:
+          VAR_NUGET_USER: ${{ vars.NUGET_USER }}
+          SECRET_NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [[ -n "$VAR_NUGET_USER" || -n "$SECRET_NUGET_USER" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "NUGET_USER is not configured; skipping NuGet.org Trusted Publishing."
+          fi
+
+      - name: NuGet.org Login (Trusted Publishing)
+        if: steps.nuget_config.outputs.enabled == 'true'
+        id: nuget_login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER || secrets.NUGET_USER }}
+
+      - name: Publish to NuGet.org
+        if: steps.nuget_config.outputs.enabled == 'true'
+        env:
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "./artifacts/packages/*.nupkg" \
+            --source "https://api.nuget.org/v3/index.json" \
+            --api-key "${NUGET_API_KEY}" \
+            --skip-duplicate
