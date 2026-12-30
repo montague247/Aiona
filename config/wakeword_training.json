@@ -12,9 +12,9 @@
       "{Phrase}",
       "{Phrase}!"
     ],
-    "positive_samples": 2000,
-    "negative_samples": 3000,
-    "augmentation_rounds": 6,
+    "positive_samples": 200000,
+    "negative_samples": 300000,
+    "augmentation_rounds": 1,
     "layer_dim": 128,
     "n_blocks": 2,
     "dropout": 0.1,
@@ -154,6 +154,34 @@
         "en": {
           "weight": 0.25
         }
+      }
+    },
+    {
+      "name": "aiona_de",
+      "enabled": true,
+      "languages": {
+        "de": {}
+      }
+    },
+    {
+      "name": "aiona_en",
+      "enabled": true,
+      "languages": {
+        "en": {}
+      }
+    },
+    {
+      "name": "aiona_en-gb",
+      "enabled": true,
+      "languages": {
+        "en_GB": {}
+      }
+    },
+    {
+      "name": "aiona_en-us",
+      "enabled": true,
+      "languages": {
+        "en_US": {}
       }
     }
   ]
