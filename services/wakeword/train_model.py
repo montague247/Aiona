@@ -1486,15 +1486,18 @@ def _export_onnx(model: WakeWordClassifier, output_path: Path) -> None:
     model_cpu = model.eval().cpu()
     dummy_input = torch.randn(1, model_cpu.input_shape[0], model_cpu.input_shape[1], dtype=torch.float32)
 
+    export_params = inspect.signature(torch.onnx.export).parameters
     export_kwargs: dict[str, object] = {
         "input_names": ["input"],
         "output_names": [output_path.stem],
-        "opset_version": 17,
+        "opset_version": 18 if "dynamo" in export_params else 17,
     }
-    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
-        export_kwargs["dynamo"] = False
+    if "dynamo" in export_params:
+        export_kwargs["dynamo"] = True
+    if "external_data" in export_params:
+        export_kwargs["external_data"] = False
 
-    torch.onnx.export(model_cpu, dummy_input, str(output_path), **export_kwargs)
+    torch.onnx.export(model_cpu, (dummy_input,), str(output_path), **export_kwargs)
     onnx_model = onnx.load(str(output_path))
     onnx.checker.check_model(onnx_model)
 
