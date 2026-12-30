@@ -254,6 +254,60 @@ body {
   gap: 14px;
 }
 
+.corona-card {
+  background:
+    radial-gradient(circle at 18% 50%, rgba(84, 199, 188, 0.09), transparent 52%),
+    var(--bg-surface);
+}
+
+.corona-stage {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+@media (max-width: 600px) {
+  .corona-stage {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+.corona-canvas-wrap {
+  width: 176px;
+  height: 176px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+#corona-canvas {
+  width: 176px;
+  height: 176px;
+  display: block;
+}
+
+.corona-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.corona-headline {
+  font-size: 1.08rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.corona-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 .card-header {
   display: flex;
   flex-wrap: wrap;

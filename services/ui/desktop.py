@@ -1,0 +1,1374 @@
+"""PySide6 desktop UI frontend for the Aiona testing service."""
+
+from __future__ import annotations
+
+import html
+import math
+import queue
+import sys
+import threading
+import time
+from typing import Any, Callable, Optional
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from ui.engine import AionaUiEngine, CORONA_BAND_COUNT
+
+LOG_SOURCE_COLORS: dict[str, str] = {
+    "user": "#6be0d5",
+    "ai": "#a7bfff",
+    "speaker": "#79e6b4",
+    "wakeword": "#f4c47a",
+    "stt": "#9cdaf2",
+    "tts": "#d6b2f2",
+    "register": "#ebb35e",
+    "system": "#a7becb",
+}
+
+DESKTOP_QSS = """
+QMainWindow, QDialog {
+    background-color: #0d161c;
+    color: #ebf3f7;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+QWidget {
+    color: #ebf3f7;
+}
+QFrame#Card, QFrame#TopBar {
+    background-color: #14222b;
+    border: 1px solid rgba(148, 187, 201, 0.16);
+    border-radius: 14px;
+}
+QFrame#HighlightPanel {
+    background-color: #1b2d38;
+    border: 1px solid rgba(148, 187, 201, 0.22);
+    border-radius: 10px;
+}
+QFrame#HighlightPanel[matched="true"] {
+    border: 1px solid rgba(103, 217, 166, 0.55);
+    background-color: #17302d;
+}
+QFrame#PromptCard {
+    background-color: #1b2d38;
+    border-left: 3px solid #54c7bc;
+    border-radius: 8px;
+}
+QFrame#WarningBox {
+    background-color: rgba(235, 179, 94, 0.15);
+    border: 1px solid rgba(235, 179, 94, 0.45);
+    border-radius: 8px;
+}
+QLabel#SectionTitle {
+    font-size: 14px;
+    font-weight: 700;
+    color: #ebf3f7;
+}
+QLabel#MutedLabel {
+    color: #93adb9;
+    font-size: 12px;
+}
+QLabel#ModeBadge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 11px;
+    background-color: rgba(235, 179, 94, 0.18);
+    color: #ebb35e;
+}
+QLabel#ModeBadge[mode="active"] {
+    background-color: rgba(103, 217, 166, 0.18);
+    color: #67d9a6;
+}
+QLabel#ModeBadge[mode="registering"] {
+    background-color: rgba(136, 167, 242, 0.18);
+    color: #88a7f2;
+}
+QLabel#Chip {
+    background-color: #1b2d38;
+    border: 1px solid rgba(148, 187, 201, 0.2);
+    border-radius: 10px;
+    padding: 3px 9px;
+    font-size: 12px;
+    color: #a1bac7;
+}
+QLineEdit, QComboBox {
+    background-color: #111d24;
+    border: 1px solid rgba(148, 187, 201, 0.28);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: #ebf3f7;
+    selection-background-color: rgba(84, 199, 188, 0.35);
+}
+QTextBrowser {
+    background-color: #0b141a;
+    border: 1px solid rgba(148, 187, 201, 0.16);
+    border-radius: 10px;
+    padding: 6px;
+    color: #ebf3f7;
+}
+QPushButton {
+    background-color: #1b2d38;
+    border: 1px solid rgba(148, 187, 201, 0.26);
+    border-radius: 8px;
+    padding: 6px 12px;
+    color: #ebf3f7;
+    font-weight: 600;
+}
+QPushButton:hover:enabled {
+    background-color: #233a48;
+}
+QPushButton:disabled {
+    color: #66808d;
+}
+QPushButton#PrimaryBtn {
+    background-color: #54c7bc;
+    color: #08201e;
+    border: none;
+}
+QPushButton#PrimaryBtn:hover:enabled {
+    background-color: #6bd7cd;
+}
+QPushButton#SecondaryBtn {
+    background-color: rgba(103, 217, 166, 0.16);
+    border: 1px solid rgba(103, 217, 166, 0.4);
+    color: #67d9a6;
+}
+QPushButton#DangerBtn {
+    background-color: rgba(238, 125, 125, 0.16);
+    border: 1px solid rgba(238, 125, 125, 0.4);
+    color: #ee7d7d;
+}
+QPushButton#FilterPill {
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-size: 11px;
+    background-color: #111d24;
+    color: #a1bac7;
+}
+QPushButton#FilterPill:checked {
+    background-color: rgba(84, 199, 188, 0.2);
+    border-color: rgba(84, 199, 188, 0.55);
+    color: #54c7bc;
+}
+QProgressBar {
+    background-color: #111d24;
+    border: 1px solid rgba(148, 187, 201, 0.18);
+    border-radius: 5px;
+    height: 9px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #54c7bc, stop:1 #67d9a6);
+    border-radius: 4px;
+}
+"""
+
+
+def _corona_palette(mode: str, phase: str, speaking: bool) -> tuple[str, str, str]:
+    if speaking or phase == "speaking":
+        return "#8ff5e3", "#54c7bc", "#67d9a6"
+    if phase == "thinking":
+        return "#b8ccff", "#88a7f2", "#54c7bc"
+    if mode == "registering":
+        return "#f3d08f", "#88a7f2", "#54c7bc"
+    if mode == "standby":
+        return "#f6cf8a", "#ebb35e", "#a87c39"
+    return "#82ece0", "#54c7bc", "#67d9a6"
+
+
+class CoronaVisualizerWidget(QtWidgets.QWidget):
+    """Animated solar-corona visualization driven by live TTS spectral bands."""
+
+    def __init__(self, parent: Optional[QtWidgets.QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(172, 172)
+        self.setMaximumSize(200, 200)
+        self._level = 0.0
+        self._target_level = 0.0
+        self._bands = [0.0] * CORONA_BAND_COUNT
+        self._target_bands = [0.0] * CORONA_BAND_COUNT
+        self._speaking = False
+        self._mode = "standby"
+        self._phase = "idle"
+        self._started = time.monotonic()
+
+        self._anim_timer = QtCore.QTimer(self)
+        self._anim_timer.setInterval(33)
+        self._anim_timer.timeout.connect(self._tick)
+        self._anim_timer.start()
+
+    def update_telemetry(
+        self,
+        level: float,
+        bands: list[float],
+        speaking: bool,
+        mode: str,
+        phase: str,
+    ) -> None:
+        self._target_level = max(0.0, min(1.0, float(level)))
+        if len(bands) == CORONA_BAND_COUNT:
+            self._target_bands = [max(0.0, min(1.0, float(v))) for v in bands]
+        self._speaking = bool(speaking)
+        self._mode = mode
+        self._phase = phase
+
+    def _tick(self) -> None:
+        self._level += (self._target_level - self._level) * 0.25
+        for i in range(CORONA_BAND_COUNT):
+            self._bands[i] += (self._target_bands[i] - self._bands[i]) * 0.28
+        self.update()
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802
+        del event
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+
+        w = float(self.width())
+        h = float(self.height())
+        cx = w * 0.5
+        cy = h * 0.5
+        core_r = min(w, h) * 0.21
+        t = time.monotonic() - self._started
+        lvl = self._level
+
+        inner_hex, mid_hex, outer_hex = _corona_palette(self._mode, self._phase, self._speaking)
+        inner_col = QtGui.QColor(inner_hex)
+        mid_col = QtGui.QColor(mid_hex)
+        outer_col = QtGui.QColor(outer_hex)
+
+        ambient = 0.5 + 0.5 * math.sin(t * (4.2 if self._speaking else 1.7))
+
+        # Outer halo
+        halo_r = core_r * (2.05 + lvl * 0.95 + ambient * 0.08)
+        halo_grad = QtGui.QRadialGradient(cx, cy, halo_r)
+        halo_mid = QtGui.QColor(mid_col)
+        halo_mid.setAlpha(85)
+        halo_outer = QtGui.QColor(outer_col)
+        halo_outer.setAlpha(32)
+        halo_end = QtGui.QColor(13, 22, 28, 0)
+        halo_grad.setColorAt(0.0, halo_mid)
+        halo_grad.setColorAt(0.55, halo_outer)
+        halo_grad.setColorAt(1.0, halo_end)
+        painter.setBrush(halo_grad)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.drawEllipse(QtCore.QPointF(cx, cy), halo_r, halo_r)
+
+        point_count = 64
+
+        def _compute_point(idx: int, layer_scale: float, phase_shift: float) -> tuple[float, float, float, float, float]:
+            theta = (idx / point_count) * math.tau
+            mirror_pos = abs(((idx % point_count) / point_count) * 2.0 - 1.0)
+            band_float = mirror_pos * (CORONA_BAND_COUNT - 1)
+            b0 = int(math.floor(band_float))
+            b1 = min(CORONA_BAND_COUNT - 1, b0 + 1)
+            frac = band_float - b0
+            energy = self._bands[b0] * (1.0 - frac) + self._bands[b1] * frac
+            ripple = 0.5 * math.sin(theta * 5.0 + t * (4.8 if self._speaking else 1.6) + phase_shift) + 0.5
+            idle_breath = 2.0 + ripple * (3.5 if self._mode == "active" else 2.0)
+            flare = energy * (22.0 + lvl * 18.0) * layer_scale
+            radius = core_r + 5.0 + idle_breath + flare
+            return (
+                cx + math.cos(theta) * radius,
+                cy + math.sin(theta) * radius,
+                theta,
+                energy,
+                radius,
+            )
+
+        def _draw_layer(layer_scale: float, phase_shift: float, fill_alpha: int, stroke_alpha: int) -> None:
+            pts = [_compute_point(i, layer_scale, phase_shift) for i in range(point_count)]
+            path = QtGui.QPainterPath()
+            prev_x, prev_y = pts[-1][0], pts[-1][1]
+            curr_x, curr_y = pts[0][0], pts[0][1]
+            path.moveTo((prev_x + curr_x) * 0.5, (prev_y + curr_y) * 0.5)
+            for i in range(point_count):
+                cx_p, cy_p = pts[i][0], pts[i][1]
+                nx_p, ny_p = pts[(i + 1) % point_count][0], pts[(i + 1) % point_count][1]
+                path.quadTo(cx_p, cy_p, (cx_p + nx_p) * 0.5, (cy_p + ny_p) * 0.5)
+            path.closeSubpath()
+
+            layer_grad = QtGui.QRadialGradient(cx, cy, core_r + 46.0)
+            c0 = QtGui.QColor(inner_col)
+            c0.setAlpha(fill_alpha)
+            c1 = QtGui.QColor(mid_col)
+            c1.setAlpha(fill_alpha)
+            layer_grad.setColorAt(0.0, c0)
+            layer_grad.setColorAt(0.65, c1)
+            layer_grad.setColorAt(1.0, QtGui.QColor(13, 22, 28, 0))
+            stroke_col = QtGui.QColor(inner_col)
+            stroke_col.setAlpha(stroke_alpha)
+
+            painter.setBrush(layer_grad)
+            painter.setPen(QtGui.QPen(stroke_col, 1.4))
+            painter.drawPath(path)
+
+        _draw_layer(1.18, 0.0, 36, 102)
+        _draw_layer(0.86, 1.4, 56, 170)
+
+        if lvl > 0.03:
+            for i in range(0, point_count, 2):
+                _, _, theta, energy, radius = _compute_point(i, 1.15, 0.4)
+                ray_len = 4.0 + energy * (14.0 + lvl * 12.0)
+                ray_col = QtGui.QColor(inner_col)
+                ray_col.setAlpha(min(185, int(45 + energy * 140)))
+                pen = QtGui.QPen(ray_col, 1.25, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                x0 = cx + math.cos(theta) * (core_r + 3.0)
+                y0 = cy + math.sin(theta) * (core_r + 3.0)
+                x1 = cx + math.cos(theta) * (radius + ray_len * 0.35)
+                y1 = cy + math.sin(theta) * (radius + ray_len * 0.35)
+                painter.drawLine(QtCore.QPointF(x0, y0), QtCore.QPointF(x1, y1))
+
+        core_grad = QtGui.QRadialGradient(cx - core_r * 0.25, cy - core_r * 0.25, core_r)
+        core_grad.setColorAt(0.0, QtGui.QColor("#294857"))
+        core_grad.setColorAt(0.7, QtGui.QColor("#12212a"))
+        core_grad.setColorAt(1.0, QtGui.QColor("#0b141a"))
+        painter.setBrush(core_grad)
+        painter.setPen(QtGui.QPen(inner_col, 2.0 + lvl * 1.4))
+        painter.drawEllipse(QtCore.QPointF(cx, cy), core_r, core_r)
+
+
+class _StateBridge(QtCore.QObject):
+    """Receives engine snapshots on a background thread and forwards to Qt main thread."""
+
+    state_changed = QtCore.Signal(dict)
+
+    def __init__(self, engine: AionaUiEngine, parent: Optional[QtCore.QObject] = None) -> None:
+        super().__init__(parent)
+        self._engine = engine
+        self._stop = threading.Event()
+        self._sub: Optional[queue.Queue[dict[str, Any]]] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        self._sub = self._engine.subscribe()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="qt-state-bridge")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._sub is not None:
+            self._engine.unsubscribe(self._sub)
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+
+    def _run(self) -> None:
+        while not self._stop.is_set() and self._sub is not None:
+            try:
+                snapshot = self._sub.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            self.state_changed.emit(snapshot)
+
+
+class RegisterSpeakerDialog(QtWidgets.QDialog):
+    """Guided speaker registration modal mirroring the web dialog."""
+
+    def __init__(
+        self,
+        run_action: Callable[[Callable[[], dict[str, Any]]], None],
+        engine: AionaUiEngine,
+        parent: Optional[QtWidgets.QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._run_action = run_action
+        self._engine = engine
+        self._closing_silently = False
+
+        self.setWindowTitle("Register New Speaker")
+        self.setModal(True)
+        self.resize(500, 380)
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(12)
+
+        self._stack = QtWidgets.QStackedWidget()
+        root.addWidget(self._stack)
+
+        # Page 0: Setup form
+        setup_page = QtWidgets.QWidget()
+        setup_layout = QtWidgets.QVBoxLayout(setup_page)
+        setup_layout.setSpacing(10)
+
+        setup_layout.addWidget(QtWidgets.QLabel("Speaker Name"))
+        self._name_edit = QtWidgets.QLineEdit()
+        self._name_edit.setPlaceholderText("e.g. Dirk")
+        setup_layout.addWidget(self._name_edit)
+
+        row = QtWidgets.QHBoxLayout()
+        col1 = QtWidgets.QVBoxLayout()
+        col1.addWidget(QtWidgets.QLabel("Samples"))
+        self._samples_combo = QtWidgets.QComboBox()
+        self._samples_combo.addItem("3 samples (fast)", 3)
+        self._samples_combo.addItem("4 samples (recommended)", 4)
+        self._samples_combo.addItem("5 samples (thorough)", 5)
+        self._samples_combo.setCurrentIndex(1)
+        col1.addWidget(self._samples_combo)
+
+        col2 = QtWidgets.QVBoxLayout()
+        col2.addWidget(QtWidgets.QLabel("Prompt Language"))
+        self._lang_combo = QtWidgets.QComboBox()
+        self._lang_combo.addItem("Mixed (DE + EN)", "mixed")
+        self._lang_combo.addItem("Deutsch", "de")
+        self._lang_combo.addItem("English", "en")
+        col2.addWidget(self._lang_combo)
+        row.addLayout(col1)
+        row.addLayout(col2)
+        setup_layout.addLayout(row)
+
+        setup_layout.addWidget(QtWidgets.QLabel("If Speaker Exists"))
+        self._collision_combo = QtWidgets.QComboBox()
+        self._collision_combo.addItem("Append new voice samples", "append")
+        self._collision_combo.addItem("Replace existing profile", "replace")
+        setup_layout.addWidget(self._collision_combo)
+
+        self._setup_error = QtWidgets.QLabel("")
+        self._setup_error.setStyleSheet("color: #ee7d7d;")
+        self._setup_error.setWordWrap(True)
+        self._setup_error.hide()
+        setup_layout.addWidget(self._setup_error)
+
+        setup_layout.addStretch(1)
+        btn_row = QtWidgets.QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QtWidgets.QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        start_btn = QtWidgets.QPushButton("Start Guided Registration")
+        start_btn.setObjectName("PrimaryBtn")
+        start_btn.clicked.connect(self._on_start)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(start_btn)
+        setup_layout.addLayout(btn_row)
+        self._stack.addWidget(setup_page)
+
+        # Page 1: Guided capture
+        capture_page = QtWidgets.QWidget()
+        cap_layout = QtWidgets.QVBoxLayout(capture_page)
+        cap_layout.setSpacing(10)
+
+        top_step = QtWidgets.QHBoxLayout()
+        self._step_chip = QtWidgets.QLabel("Sample 1 / 4")
+        self._step_chip.setObjectName("Chip")
+        self._phase_label = QtWidgets.QLabel("Ready")
+        self._phase_label.setObjectName("MutedLabel")
+        top_step.addWidget(self._step_chip)
+        top_step.addStretch(1)
+        top_step.addWidget(self._phase_label)
+        cap_layout.addLayout(top_step)
+
+        prompt_card = QtWidgets.QFrame()
+        prompt_card.setObjectName("PromptCard")
+        prompt_layout = QtWidgets.QVBoxLayout(prompt_card)
+        self._prompt_label = QtWidgets.QLabel("")
+        self._prompt_label.setWordWrap(True)
+        self._prompt_label.setStyleSheet("font-size: 14px;")
+        prompt_layout.addWidget(self._prompt_label)
+        cap_layout.addWidget(prompt_card)
+
+        self._voiced_label = QtWidgets.QLabel("Captured Speech: 0.0s / 2.5s")
+        self._voiced_label.setObjectName("MutedLabel")
+        self._voiced_bar = QtWidgets.QProgressBar()
+        self._voiced_bar.setRange(0, 100)
+        self._voiced_bar.setTextVisible(False)
+        cap_layout.addWidget(self._voiced_label)
+        cap_layout.addWidget(self._voiced_bar)
+
+        self._mic_label = QtWidgets.QLabel("Live Microphone Level: -120 dB")
+        self._mic_label.setObjectName("MutedLabel")
+        self._mic_bar = QtWidgets.QProgressBar()
+        self._mic_bar.setRange(0, 100)
+        self._mic_bar.setTextVisible(False)
+        cap_layout.addWidget(self._mic_label)
+        cap_layout.addWidget(self._mic_bar)
+
+        self._status_msg = QtWidgets.QLabel("")
+        self._status_msg.setWordWrap(True)
+        cap_layout.addWidget(self._status_msg)
+
+        self._capture_error = QtWidgets.QLabel("")
+        self._capture_error.setStyleSheet("color: #ee7d7d;")
+        self._capture_error.setWordWrap(True)
+        self._capture_error.hide()
+        cap_layout.addWidget(self._capture_error)
+
+        self._warning_box = QtWidgets.QFrame()
+        self._warning_box.setObjectName("WarningBox")
+        warn_layout = QtWidgets.QVBoxLayout(self._warning_box)
+        self._warning_text = QtWidgets.QLabel("")
+        self._warning_text.setWordWrap(True)
+        self._warning_text.setStyleSheet("color: #ebb35e;")
+        warn_btns = QtWidgets.QHBoxLayout()
+        warn_btns.addStretch(1)
+        retry_btn = QtWidgets.QPushButton("Re-record Sample")
+        retry_btn.setObjectName("SecondaryBtn")
+        retry_btn.clicked.connect(lambda: self._run_action(lambda: self._engine.resolve_registration_warning(False)))
+        keep_btn = QtWidgets.QPushButton("Keep Anyway")
+        keep_btn.clicked.connect(lambda: self._run_action(lambda: self._engine.resolve_registration_warning(True)))
+        warn_btns.addWidget(retry_btn)
+        warn_btns.addWidget(keep_btn)
+        warn_layout.addWidget(self._warning_text)
+        warn_layout.addLayout(warn_btns)
+        self._warning_box.hide()
+        cap_layout.addWidget(self._warning_box)
+
+        cap_layout.addStretch(1)
+        cap_btns = QtWidgets.QHBoxLayout()
+        abort_btn = QtWidgets.QPushButton("Cancel Registration")
+        abort_btn.setObjectName("DangerBtn")
+        abort_btn.clicked.connect(self._on_abort)
+        self._record_btn = QtWidgets.QPushButton("Record Sample")
+        self._record_btn.setObjectName("PrimaryBtn")
+        self._record_btn.clicked.connect(lambda: self._run_action(self._engine.trigger_registration_sample))
+        cap_btns.addWidget(abort_btn)
+        cap_btns.addStretch(1)
+        cap_btns.addWidget(self._record_btn)
+        cap_layout.addLayout(cap_btns)
+        self._stack.addWidget(capture_page)
+
+    def reset_for_open(self) -> None:
+        self._setup_error.hide()
+        self._capture_error.hide()
+        self._warning_box.hide()
+        self._stack.setCurrentIndex(0)
+        self._name_edit.setFocus()
+
+    def _on_start(self) -> None:
+        name = self._name_edit.text().strip()
+        if not name:
+            self._setup_error.setText("Speaker name cannot be empty.")
+            self._setup_error.show()
+            return
+        self._setup_error.hide()
+        samples = int(self._samples_combo.currentData())
+        lang = str(self._lang_combo.currentData())
+        collision = str(self._collision_combo.currentData())
+        try:
+            self._engine.start_registration(
+                name=name,
+                num_samples=samples,
+                language=lang,
+                collision_mode=collision,
+            )
+        except Exception as exc:
+            self._setup_error.setText(str(exc))
+            self._setup_error.show()
+
+    def _on_abort(self) -> None:
+        self._run_action(self._engine.cancel_registration)
+        self.reject()
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
+        if not self._closing_silently:
+            state = self._engine.get_state()
+            if (state.get("registration") or {}).get("active"):
+                self._engine.cancel_registration()
+        super().closeEvent(event)
+
+    def apply_state(self, state: dict[str, Any]) -> None:
+        reg = state.get("registration") or {}
+        if not reg.get("active"):
+            if reg.get("phase") == "done" and self.isVisible():
+                self._closing_silently = True
+                self.accept()
+                self._closing_silently = False
+            return
+
+        self._stack.setCurrentIndex(1)
+        self._step_chip.setText(f"Sample {reg.get('current_step', 1)} / {reg.get('total_steps', 4)}")
+        phase = str(reg.get("phase", ""))
+        self._phase_label.setText(phase)
+        self._prompt_label.setText(str(reg.get("prompt_text", "")))
+
+        voiced = float(reg.get("voiced_sec", 0.0))
+        target = max(0.1, float(reg.get("target_sec", 2.5)))
+        self._voiced_label.setText(f"Captured Speech: {voiced:.1f}s / {target:.1f}s")
+        self._voiced_bar.setValue(min(100, int(round((voiced / target) * 100))))
+
+        mic = state.get("mic") or {}
+        self._mic_bar.setValue(int(round(float(mic.get("level", 0.0)) * 100)))
+        self._mic_label.setText(f"Live Microphone Level: {float(mic.get('dbfs', -120.0)):.0f} dB")
+        self._status_msg.setText(str(reg.get("message", "")))
+
+        err = reg.get("error")
+        if err:
+            self._capture_error.setText(str(err))
+            self._capture_error.show()
+        else:
+            self._capture_error.hide()
+
+        if phase == "warning_choice" and reg.get("warning"):
+            self._warning_text.setText(str(reg["warning"]))
+            self._warning_box.show()
+        else:
+            self._warning_box.hide()
+
+        self._record_btn.setDisabled(phase in {"recording", "processing", "warning_choice"})
+        self._record_btn.setText("Recording..." if phase == "recording" else "Record Sample")
+
+
+class AionaMainWindow(QtWidgets.QMainWindow):
+    """Main PySide6 window exposing standby/active control, corona visualizer, speakers, chat, TTS & debug logs."""
+
+    def __init__(self, engine: AionaUiEngine) -> None:
+        super().__init__()
+        self._engine = engine
+        self._latest_state: dict[str, Any] = {}
+        self._active_log_source = "all"
+        self._log_search_text = ""
+        self._last_chat_sig = ""
+        self._last_log_sig = ""
+        self._last_enrolled_sig = ""
+        self._syncing_controls = False
+
+        self.setWindowTitle(engine.config.ui.title)
+        self.resize(1380, 880)
+
+        self._bridge = _StateBridge(engine, self)
+        self._bridge.state_changed.connect(
+            self._apply_state, QtCore.Qt.ConnectionType.QueuedConnection
+        )
+
+        self._register_dialog = RegisterSpeakerDialog(self._handle_action, engine, self)
+        self._build_ui()
+
+        self._bridge.start()
+        self._apply_state(self._engine.get_state())
+
+    def _build_ui(self) -> None:
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        outer = QtWidgets.QVBoxLayout(central)
+        outer.setContentsMargins(14, 14, 14, 14)
+        outer.setSpacing(12)
+
+        outer.addWidget(self._build_topbar())
+
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(8)
+        outer.addWidget(splitter, 1)
+
+        # Left scrollable/compact column
+        left_scroll = QtWidgets.QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        left_container = QtWidgets.QWidget()
+        left_layout = QtWidgets.QVBoxLayout(left_container)
+        left_layout.setContentsMargins(0, 0, 6, 0)
+        left_layout.setSpacing(12)
+        left_layout.addWidget(self._build_corona_card())
+        left_layout.addWidget(self._build_speakers_card())
+        left_layout.addWidget(self._build_chat_card(), 1)
+        left_layout.addWidget(self._build_tts_card())
+        left_scroll.setWidget(left_container)
+
+        splitter.addWidget(left_scroll)
+        splitter.addWidget(self._build_log_card())
+        splitter.setSizes([720, 640])
+
+    def _build_topbar(self) -> QtWidgets.QFrame:
+        bar = QtWidgets.QFrame()
+        bar.setObjectName("TopBar")
+        layout = QtWidgets.QHBoxLayout(bar)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(12)
+
+        title_col = QtWidgets.QVBoxLayout()
+        title_col.setSpacing(2)
+        self._title_lbl = QtWidgets.QLabel(self._engine.config.ui.title)
+        self._title_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
+        self._subtitle_lbl = QtWidgets.QLabel("Standby · Waiting for wake word")
+        self._subtitle_lbl.setObjectName("MutedLabel")
+        title_col.addWidget(self._title_lbl)
+        title_col.addWidget(self._subtitle_lbl)
+        layout.addLayout(title_col)
+
+        layout.addStretch(1)
+
+        self._mode_badge = QtWidgets.QLabel("STANDBY")
+        self._mode_badge.setObjectName("ModeBadge")
+        layout.addWidget(self._mode_badge)
+
+        timer_lbl = QtWidgets.QLabel("Timer:")
+        timer_lbl.setObjectName("MutedLabel")
+        self._timer_val = QtWidgets.QLabel("--:--")
+        self._timer_val.setStyleSheet("font-family: Menlo, Monaco, monospace;")
+        layout.addWidget(timer_lbl)
+        layout.addWidget(self._timer_val)
+
+        mic_lbl = QtWidgets.QLabel("Mic:")
+        mic_lbl.setObjectName("MutedLabel")
+        self._mic_bar = QtWidgets.QProgressBar()
+        self._mic_bar.setFixedWidth(96)
+        self._mic_bar.setRange(0, 100)
+        self._mic_bar.setTextVisible(False)
+        self._mic_db_lbl = QtWidgets.QLabel("-120 dB")
+        self._mic_db_lbl.setObjectName("MutedLabel")
+        self._mic_db_lbl.setFixedWidth(56)
+        layout.addWidget(mic_lbl)
+        layout.addWidget(self._mic_bar)
+        layout.addWidget(self._mic_db_lbl)
+
+        self._wakeword_combo = QtWidgets.QComboBox()
+        self._wakeword_combo.currentTextChanged.connect(self._on_wakeword_changed)
+        layout.addWidget(self._wakeword_combo)
+
+        self._toggle_mode_btn = QtWidgets.QPushButton("Wake Now")
+        self._toggle_mode_btn.setObjectName("SecondaryBtn")
+        self._toggle_mode_btn.clicked.connect(self._on_toggle_mode)
+        layout.addWidget(self._toggle_mode_btn)
+
+        reg_btn = QtWidgets.QPushButton("Register User")
+        reg_btn.setObjectName("PrimaryBtn")
+        reg_btn.clicked.connect(self._open_register_dialog)
+        layout.addWidget(reg_btn)
+
+        return bar
+
+    def _build_corona_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        row = QtWidgets.QHBoxLayout(card)
+        row.setContentsMargins(14, 12, 14, 12)
+        row.setSpacing(16)
+
+        self._corona = CoronaVisualizerWidget()
+        row.addWidget(self._corona)
+
+        info = QtWidgets.QVBoxLayout()
+        info.setSpacing(6)
+        cap = QtWidgets.QLabel("OUTPUT VOICE CORONA")
+        cap.setObjectName("MutedLabel")
+        self._corona_headline = QtWidgets.QLabel("Standby · Waiting for wake word")
+        self._corona_headline.setStyleSheet("font-size: 15px; font-weight: 700;")
+        self._corona_detail = QtWidgets.QLabel("Output waveform flares react in real time when Aiona speaks.")
+        self._corona_detail.setObjectName("MutedLabel")
+        self._corona_detail.setWordWrap(True)
+
+        chips = QtWidgets.QHBoxLayout()
+        self._corona_db_chip = QtWidgets.QLabel("Output: idle")
+        self._corona_db_chip.setObjectName("Chip")
+        self._corona_voice_chip = QtWidgets.QLabel("Voice: --")
+        self._corona_voice_chip.setObjectName("Chip")
+        chips.addWidget(self._corona_db_chip)
+        chips.addWidget(self._corona_voice_chip)
+        chips.addStretch(1)
+
+        info.addStretch(1)
+        info.addWidget(cap)
+        info.addWidget(self._corona_headline)
+        info.addWidget(self._corona_detail)
+        info.addLayout(chips)
+        info.addStretch(1)
+        row.addLayout(info, 1)
+        return card
+
+    def _build_speakers_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head = QtWidgets.QHBoxLayout()
+        title = QtWidgets.QLabel("Speakers")
+        title.setObjectName("SectionTitle")
+        self._spk_caption = QtWidgets.QLabel("Continuous identification")
+        self._spk_caption.setObjectName("MutedLabel")
+        self._spk_count_chip = QtWidgets.QLabel("0 registered")
+        self._spk_count_chip.setObjectName("Chip")
+        head_text = QtWidgets.QVBoxLayout()
+        head_text.setSpacing(1)
+        head_text.addWidget(title)
+        head_text.addWidget(self._spk_caption)
+        head.addLayout(head_text)
+        head.addStretch(1)
+        head.addWidget(self._spk_count_chip)
+        layout.addLayout(head)
+
+        self._spk_panel = QtWidgets.QFrame()
+        self._spk_panel.setObjectName("HighlightPanel")
+        spk_row = QtWidgets.QHBoxLayout(self._spk_panel)
+        spk_row.setContentsMargins(12, 10, 12, 10)
+        spk_row.setSpacing(12)
+
+        self._spk_avatar = QtWidgets.QLabel("?")
+        self._spk_avatar.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self._spk_avatar.setFixedSize(40, 40)
+        self._spk_avatar.setStyleSheet(
+            "background-color: rgba(84, 199, 188, 0.16); color: #54c7bc; "
+            "border-radius: 20px; font-weight: 700; font-size: 15px;"
+        )
+        spk_meta = QtWidgets.QVBoxLayout()
+        spk_top = QtWidgets.QHBoxLayout()
+        self._spk_name = QtWidgets.QLabel("No speaker detected yet")
+        self._spk_name.setStyleSheet("font-weight: 700;")
+        self._spk_score = QtWidgets.QLabel("--")
+        self._spk_score.setObjectName("Chip")
+        spk_top.addWidget(self._spk_name)
+        spk_top.addStretch(1)
+        spk_top.addWidget(self._spk_score)
+        self._spk_detail = QtWidgets.QLabel("Wake Aiona or speak in active mode.")
+        self._spk_detail.setObjectName("MutedLabel")
+        spk_meta.addLayout(spk_top)
+        spk_meta.addWidget(self._spk_detail)
+        spk_row.addWidget(self._spk_avatar)
+        spk_row.addLayout(spk_meta, 1)
+        layout.addWidget(self._spk_panel)
+
+        self._recent_lbl = QtWidgets.QLabel("Recent Speakers: none")
+        self._recent_lbl.setObjectName("MutedLabel")
+        self._recent_lbl.setWordWrap(True)
+        layout.addWidget(self._recent_lbl)
+
+        self._enrolled_wrap = QtWidgets.QHBoxLayout()
+        self._enrolled_wrap.setSpacing(6)
+        layout.addLayout(self._enrolled_wrap)
+        return card
+
+    def _build_chat_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head = QtWidgets.QHBoxLayout()
+        title_box = QtWidgets.QVBoxLayout()
+        title_box.setSpacing(1)
+        title = QtWidgets.QLabel("Voice & AI Pipeline")
+        title.setObjectName("SectionTitle")
+        sub = QtWidgets.QLabel("STT (Whisper) → Ollama → TTS (Piper)")
+        sub.setObjectName("MutedLabel")
+        title_box.addWidget(title)
+        title_box.addWidget(sub)
+        head.addLayout(title_box)
+        head.addStretch(1)
+
+        self._ollama_dot = QtWidgets.QLabel("●")
+        self._ollama_dot.setStyleSheet("color: #ee7d7d; font-size: 13px;")
+        self._ollama_combo = QtWidgets.QComboBox()
+        self._ollama_combo.currentTextChanged.connect(self._on_ollama_changed)
+        refresh_btn = QtWidgets.QPushButton("Refresh")
+        refresh_btn.clicked.connect(lambda: self._handle_action(self._engine.refresh_ollama_status))
+        clear_btn = QtWidgets.QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: self._handle_action(self._engine.clear_chat))
+        head.addWidget(self._ollama_dot)
+        head.addWidget(self._ollama_combo)
+        head.addWidget(refresh_btn)
+        head.addWidget(clear_btn)
+        layout.addLayout(head)
+
+        self._chat_view = QtWidgets.QTextBrowser()
+        self._chat_view.setMinimumHeight(180)
+        self._chat_view.setOpenExternalLinks(False)
+        layout.addWidget(self._chat_view, 1)
+
+        compose = QtWidgets.QHBoxLayout()
+        self._chat_input = QtWidgets.QLineEdit()
+        self._chat_input.setPlaceholderText("Send a manual prompt to Ollama + TTS...")
+        self._chat_input.returnPressed.connect(self._on_send_chat)
+        send_btn = QtWidgets.QPushButton("Send")
+        send_btn.setObjectName("PrimaryBtn")
+        send_btn.clicked.connect(self._on_send_chat)
+        compose.addWidget(self._chat_input, 1)
+        compose.addWidget(send_btn)
+        layout.addLayout(compose)
+        return card
+
+    def _build_tts_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head = QtWidgets.QHBoxLayout()
+        title = QtWidgets.QLabel("TTS Test Bench")
+        title.setObjectName("SectionTitle")
+        self._tts_autoplay_chk = QtWidgets.QCheckBox("Auto-speak AI replies")
+        self._tts_autoplay_chk.toggled.connect(self._on_tts_autoplay_toggled)
+        head.addWidget(title)
+        head.addStretch(1)
+        head.addWidget(self._tts_autoplay_chk)
+        layout.addLayout(head)
+
+        controls = QtWidgets.QHBoxLayout()
+        self._tts_voice_combo = QtWidgets.QComboBox()
+        self._tts_voice_combo.currentIndexChanged.connect(self._on_tts_voice_changed)
+        controls.addWidget(self._tts_voice_combo, 2)
+
+        self._tts_speed_lbl = QtWidgets.QLabel("1.00×")
+        self._tts_speed_lbl.setObjectName("MutedLabel")
+        self._tts_speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._tts_speed_slider.setRange(60, 160)
+        self._tts_speed_slider.setValue(100)
+        self._tts_speed_slider.valueChanged.connect(
+            lambda v: self._tts_speed_lbl.setText(f"{v / 100.0:.2f}×")
+        )
+        self._tts_speed_slider.sliderReleased.connect(self._on_tts_speed_committed)
+        controls.addWidget(self._tts_speed_slider, 1)
+        controls.addWidget(self._tts_speed_lbl)
+        layout.addLayout(controls)
+
+        speak_row = QtWidgets.QHBoxLayout()
+        self._tts_input = QtWidgets.QLineEdit("Hallo, ich bin Aiona. Die Sprachausgabe funktioniert einwandfrei.")
+        self._tts_input.returnPressed.connect(self._on_tts_speak)
+        speak_btn = QtWidgets.QPushButton("Speak")
+        speak_btn.setObjectName("SecondaryBtn")
+        speak_btn.clicked.connect(self._on_tts_speak)
+        self._tts_stop_btn = QtWidgets.QPushButton("Stop")
+        self._tts_stop_btn.setObjectName("DangerBtn")
+        self._tts_stop_btn.clicked.connect(lambda: self._handle_action(self._engine.stop_tts))
+        speak_row.addWidget(self._tts_input, 1)
+        speak_row.addWidget(speak_btn)
+        speak_row.addWidget(self._tts_stop_btn)
+        layout.addLayout(speak_row)
+        return card
+
+    def _build_log_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head = QtWidgets.QHBoxLayout()
+        title_col = QtWidgets.QVBoxLayout()
+        title_col.setSpacing(1)
+        title = QtWidgets.QLabel("Debug Log")
+        title.setObjectName("SectionTitle")
+        sub = QtWidgets.QLabel("Timestamped events across user, AI, speaker, wakeword, STT & TTS")
+        sub.setObjectName("MutedLabel")
+        title_col.addWidget(title)
+        title_col.addWidget(sub)
+        head.addLayout(title_col)
+        head.addStretch(1)
+
+        self._autoscroll_chk = QtWidgets.QCheckBox("Auto-scroll")
+        self._autoscroll_chk.setChecked(True)
+        clear_btn = QtWidgets.QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: self._handle_action(self._engine.clear_logs))
+        head.addWidget(self._autoscroll_chk)
+        head.addWidget(clear_btn)
+        layout.addLayout(head)
+
+        pills_row = QtWidgets.QHBoxLayout()
+        pills_row.setSpacing(4)
+        self._filter_group = QtWidgets.QButtonGroup(self)
+        self._filter_group.setExclusive(True)
+        for src in ("all", "user", "ai", "speaker", "wakeword", "stt", "tts", "register", "system"):
+            btn = QtWidgets.QPushButton("All" if src == "all" else src)
+            btn.setObjectName("FilterPill")
+            btn.setCheckable(True)
+            btn.setChecked(src == "all")
+            btn.clicked.connect(lambda checked=False, s=src: self._on_filter_source(s))
+            self._filter_group.addButton(btn)
+            pills_row.addWidget(btn)
+        pills_row.addStretch(1)
+        layout.addLayout(pills_row)
+
+        self._log_search = QtWidgets.QLineEdit()
+        self._log_search.setPlaceholderText("Search logs...")
+        self._log_search.textChanged.connect(self._on_log_search)
+        layout.addWidget(self._log_search)
+
+        self._log_view = QtWidgets.QTextBrowser()
+        self._log_view.setStyleSheet(
+            "font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px;"
+        )
+        layout.addWidget(self._log_view, 1)
+        return card
+
+    # ------------------------------------------------------------------
+    # Actions & State Rendering
+    # ------------------------------------------------------------------
+    def _handle_action(self, fn: Callable[[], Any]) -> None:
+        try:
+            res = fn()
+            if isinstance(res, dict) and "mode" in res:
+                self._apply_state(res)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "Aiona UI", str(exc))
+
+    def _on_toggle_mode(self) -> None:
+        mode = self._latest_state.get("mode", "standby")
+        target = "active" if mode == "standby" else "standby"
+        self._handle_action(lambda: self._engine.set_mode(target))
+
+    def _on_wakeword_changed(self, text: str) -> None:
+        if self._syncing_controls or not text:
+            return
+        model_id = str(self._wakeword_combo.currentData() or text)
+        threading.Thread(
+            target=lambda: self._engine.set_wakeword_model(model_id),
+            daemon=True,
+        ).start()
+
+    def _on_ollama_changed(self, model_name: str) -> None:
+        if self._syncing_controls or not model_name:
+            return
+        self._handle_action(lambda: self._engine.set_ollama_model(model_name))
+
+    def _on_send_chat(self) -> None:
+        text = self._chat_input.text().strip()
+        if not text:
+            return
+        self._chat_input.clear()
+        self._handle_action(lambda: self._engine.submit_text_prompt(text))
+
+    def _on_tts_autoplay_toggled(self, checked: bool) -> None:
+        if self._syncing_controls:
+            return
+        self._handle_action(lambda: self._engine.set_tts_settings(play_audio=checked))
+
+    def _on_tts_voice_changed(self, idx: int) -> None:
+        if self._syncing_controls or idx < 0:
+            return
+        voice_id = str(self._tts_voice_combo.itemData(idx) or "")
+        if voice_id:
+            self._handle_action(lambda: self._engine.set_tts_settings(voice=voice_id, pinned=True))
+
+    def _on_tts_speed_committed(self) -> None:
+        if self._syncing_controls:
+            return
+        speed = self._tts_speed_slider.value() / 100.0
+        self._handle_action(lambda: self._engine.set_tts_settings(length_scale=speed))
+
+    def _on_tts_speak(self) -> None:
+        text = self._tts_input.text().strip()
+        if not text:
+            return
+        voice_id = str(self._tts_voice_combo.currentData() or "")
+        speed = self._tts_speed_slider.value() / 100.0
+        self._handle_action(lambda: self._engine.test_tts(text, voice=voice_id or None, length_scale=speed))
+
+    def _on_filter_source(self, source: str) -> None:
+        self._active_log_source = source
+        self._last_log_sig = ""
+        if self._latest_state:
+            self._render_logs(self._latest_state)
+
+    def _on_log_search(self, text: str) -> None:
+        self._log_search_text = text
+        self._last_log_sig = ""
+        if self._latest_state:
+            self._render_logs(self._latest_state)
+
+    def _open_register_dialog(self) -> None:
+        self._register_dialog.reset_for_open()
+        self._register_dialog.show()
+        self._register_dialog.raise_()
+        self._register_dialog.activateWindow()
+
+    def _sync_combo(
+        self,
+        combo: QtWidgets.QComboBox,
+        items: list[tuple[str, str]],
+        current_value: str,
+    ) -> None:
+        sig = "|".join(v for v, _ in items)
+        if combo.property("items_sig") != sig:
+            self._syncing_controls = True
+            combo.blockSignals(True)
+            combo.clear()
+            for val, label in items:
+                combo.addItem(label, val)
+            combo.setProperty("items_sig", sig)
+            combo.blockSignals(False)
+            self._syncing_controls = False
+
+        idx = combo.findData(current_value)
+        if idx >= 0 and combo.currentIndex() != idx and not combo.view().isVisible():
+            self._syncing_controls = True
+            combo.blockSignals(True)
+            combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
+            self._syncing_controls = False
+
+    @QtCore.Slot(dict)
+    def _apply_state(self, state: dict[str, Any]) -> None:
+        self._latest_state = state
+        mode = str(state.get("mode", "standby"))
+        phase = str(state.get("activity_phase", "idle"))
+        wake = state.get("wakeword") or {}
+        mic = state.get("mic") or {}
+        tts = state.get("tts") or {}
+
+        self._mode_badge.setText(mode.upper())
+        self._mode_badge.setProperty("mode", mode)
+        self._mode_badge.style().unpolish(self._mode_badge)
+        self._mode_badge.style().polish(self._mode_badge)
+
+        if mode == "standby":
+            self._subtitle_lbl.setText(f"Standby · Waiting for \"{wake.get('display_name', 'aiona')}\"")
+            self._toggle_mode_btn.setText("Wake Now")
+            self._toggle_mode_btn.setEnabled(True)
+        elif mode == "registering":
+            reg_name = (state.get("registration") or {}).get("speaker_name", "")
+            self._subtitle_lbl.setText(f"Registering speaker · {reg_name}")
+            self._toggle_mode_btn.setText("Registering")
+            self._toggle_mode_btn.setEnabled(False)
+        else:
+            self._subtitle_lbl.setText(f"Active · {phase} (auto-standby on 5m idle)")
+            self._toggle_mode_btn.setText("Standby")
+            self._toggle_mode_btn.setEnabled(True)
+
+        rem = state.get("inactivity_remaining_seconds")
+        if rem is None:
+            self._timer_val.setText("--:--")
+        else:
+            s = max(0, int(math.ceil(float(rem))))
+            self._timer_val.setText(f"{s // 60:02d}:{s % 60:02d}")
+
+        self._mic_bar.setValue(int(round(float(mic.get("level", 0.0)) * 100)))
+        self._mic_db_lbl.setText(
+            f"{float(mic.get('dbfs', -120.0)):.0f} dB"
+            if mic.get("available")
+            else ("mic err" if mic.get("enabled") else "no-mic")
+        )
+
+        ww_models = [(m, m.replace("_", " ")) for m in (wake.get("available_models") or [])]
+        self._sync_combo(self._wakeword_combo, ww_models, str(wake.get("active_model", "")))
+
+        # Corona visualizer
+        self._corona.update_telemetry(
+            level=float(tts.get("output_level", 0.0)),
+            bands=list(tts.get("output_bands") or []),
+            speaking=bool(tts.get("speaking")),
+            mode=mode,
+            phase=phase,
+        )
+        if tts.get("speaking"):
+            self._corona_headline.setText("Speaking · Output Voice Active")
+            self._corona_detail.setText("Corona flares respond live to Aiona synthesized voice frequencies.")
+        elif phase == "thinking":
+            self._corona_headline.setText("Thinking · Generating Ollama Reply")
+            self._corona_detail.setText("Waiting for local Ollama response before TTS playback.")
+        elif mode == "standby":
+            self._corona_headline.setText(f"Standby · Waiting for \"{wake.get('display_name', 'aiona')}\"")
+            self._corona_detail.setText("Say the wake word or click Wake Now to start conversation.")
+        elif mode == "registering":
+            self._corona_headline.setText(f"Enrolling · {(state.get('registration') or {}).get('speaker_name', 'Speaker')}")
+            self._corona_detail.setText("Guided voice enrollment in progress.")
+        else:
+            self._corona_headline.setText("Active · Listening for Speech")
+            self._corona_detail.setText("Continuous speaker identification and STT ready.")
+
+        self._corona_db_chip.setText(
+            f"Output: {float(tts.get('output_dbfs', -120.0)):.0f} dB"
+            if tts.get("speaking")
+            else "Output: idle"
+        )
+        voice_short = str(tts.get("voice", "--")).split("/")[-1].replace(".onnx", "")
+        self._corona_voice_chip.setText(f"Voice: {voice_short}")
+
+        self._render_speakers(state)
+        self._render_chat_and_tts(state)
+        self._render_logs(state)
+        self._register_dialog.apply_state(state)
+
+    def _render_speakers(self, state: dict[str, Any]) -> None:
+        spk = state.get("speaker") or {}
+        enrolled = spk.get("enrolled") or []
+        recent = spk.get("recent") or []
+        curr = spk.get("current")
+
+        self._spk_caption.setText(
+            f"Continuous identification · {spk.get('model', '')} (thr {float(spk.get('threshold', 0.55)):.2f})"
+        )
+        self._spk_count_chip.setText(f"{len(enrolled)} registered")
+
+        if curr:
+            matched = curr.get("name") != "Unknown"
+            self._spk_panel.setProperty("matched", "true" if matched else "false")
+            self._spk_avatar.setText(str(curr.get("name", "?"))[:1].upper())
+            self._spk_name.setText(str(curr.get("name", "Unknown")))
+            self._spk_score.setText(f"{int(round(float(curr.get('score', 0.0)) * 100))}%")
+            if matched:
+                self._spk_detail.setText(
+                    f"{str(curr.get('stage', '')).upper()} · margin +{float(curr.get('margin', 0.0)):.3f} · {curr.get('duration_sec', 0)}s @ {curr.get('seen_at', '')}"
+                )
+            else:
+                self._spk_detail.setText(
+                    f"Closest: {curr.get('closest') or 'none'} · {curr.get('duration_sec', 0)}s @ {curr.get('seen_at', '')}"
+                )
+        else:
+            self._spk_panel.setProperty("matched", "false")
+            self._spk_avatar.setText("?")
+            self._spk_name.setText("No speaker detected yet")
+            self._spk_score.setText("--")
+            self._spk_detail.setText("Wake Aiona or speak in active mode.")
+
+        self._spk_panel.style().unpolish(self._spk_panel)
+        self._spk_panel.style().polish(self._spk_panel)
+
+        if recent:
+            recent_text = "Recent Speakers: " + ", ".join(
+                f"{r['name']} ({int(round(float(r['score']) * 100))}%, {r['age_sec']}s ago)"
+                for r in recent
+            )
+        else:
+            recent_text = "Recent Speakers: none"
+        self._recent_lbl.setText(recent_text)
+
+        enrolled_sig = "|".join(f"{p['name']}:{p['samples']}:{p['duration_sec']}" for p in enrolled)
+        if enrolled_sig != self._last_enrolled_sig:
+            self._last_enrolled_sig = enrolled_sig
+            while self._enrolled_wrap.count():
+                item = self._enrolled_wrap.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            if not enrolled:
+                lbl = QtWidgets.QLabel("No profiles registered yet.")
+                lbl.setObjectName("MutedLabel")
+                self._enrolled_wrap.addWidget(lbl)
+            else:
+                for prof in enrolled:
+                    name = prof["name"]
+                    chip_btn = QtWidgets.QPushButton(
+                        f"{name} ({prof['samples']} · {prof['duration_sec']}s)  ×"
+                    )
+                    chip_btn.setToolTip(f"Click to remove {name}")
+                    chip_btn.clicked.connect(
+                        lambda checked=False, n=name: self._confirm_remove_speaker(n)
+                    )
+                    self._enrolled_wrap.addWidget(chip_btn)
+            self._enrolled_wrap.addStretch(1)
+
+    def _confirm_remove_speaker(self, name: str) -> None:
+        res = QtWidgets.QMessageBox.question(
+            self,
+            "Remove Speaker",
+            f"Remove registered voice profile '{name}'?",
+        )
+        if res == QtWidgets.QMessageBox.StandardButton.Yes:
+            self._handle_action(lambda: self._engine.remove_speaker(name))
+
+    def _render_chat_and_tts(self, state: dict[str, Any]) -> None:
+        oll = state.get("ollama") or {}
+        reachable = bool(oll.get("reachable"))
+        self._ollama_dot.setStyleSheet(
+            f"color: {'#67d9a6' if reachable else '#ee7d7d'}; font-size: 13px;"
+        )
+        models = oll.get("models") or [oll.get("model", "")]
+        self._sync_combo(
+            self._ollama_combo,
+            [(str(m), str(m)) for m in models if m],
+            str(oll.get("model", "")),
+        )
+
+        msgs = state.get("messages") or []
+        chat_sig = "|".join(f"{m['time']}:{m['role']}:{len(m['text'])}" for m in msgs)
+        if chat_sig != self._last_chat_sig:
+            self._last_chat_sig = chat_sig
+            if not msgs:
+                self._chat_view.setHtml(
+                    "<p style='color:#76919f; text-align:center; margin-top:32px;'>"
+                    "Speak after wake word or send a message below to test Ollama + TTS."
+                    "</p>"
+                )
+            else:
+                blocks = []
+                for m in msgs:
+                    who = html.escape(
+                        str(m.get("speaker") or ("Aiona" if m["role"] == "assistant" else "User"))
+                    )
+                    if m["role"] == "assistant" and m.get("model"):
+                        who = f"{who} ({html.escape(str(m['model']))})"
+                    lang = f" [{html.escape(str(m['language']))}]" if m.get("language") else ""
+                    ts = html.escape(str(m.get("time", "")))
+                    body = html.escape(str(m.get("text", ""))).replace("\n", "<br>")
+                    bg = "#163033" if m["role"] == "user" else "#1b2d38"
+                    blocks.append(
+                        f"<div style='background:{bg}; border-radius:8px; padding:8px 10px; margin-bottom:8px;'>"
+                        f"<div style='color:#9cb3bf; font-size:11px; margin-bottom:3px;'>{who}{lang} · {ts}</div>"
+                        f"<div style='color:#ebf3f7; font-size:13px;'>{body}</div>"
+                        f"</div>"
+                    )
+                self._chat_view.setHtml("".join(blocks))
+                sb = self._chat_view.verticalScrollBar()
+                sb.setValue(sb.maximum())
+
+        tts = state.get("tts") or {}
+        self._syncing_controls = True
+        self._tts_autoplay_chk.blockSignals(True)
+        self._tts_autoplay_chk.setChecked(bool(tts.get("play_audio", True)))
+        self._tts_autoplay_chk.blockSignals(False)
+        if not self._tts_speed_slider.isSliderDown():
+            val = int(round(float(tts.get("length_scale", 1.0)) * 100))
+            self._tts_speed_slider.blockSignals(True)
+            self._tts_speed_slider.setValue(val)
+            self._tts_speed_lbl.setText(f"{val / 100.0:.2f}×")
+            self._tts_speed_slider.blockSignals(False)
+        self._syncing_controls = False
+
+        self._tts_stop_btn.setEnabled(bool(tts.get("speaking")))
+        voices = [
+            (str(v["id"]), f"{v['label']}{' ✓' if v.get('downloaded') else ''}")
+            for v in (tts.get("voices") or [])
+        ]
+        self._sync_combo(self._tts_voice_combo, voices, str(tts.get("voice", "")))
+
+    def _render_logs(self, state: dict[str, Any]) -> None:
+        logs = state.get("logs") or []
+        query = self._log_search_text.strip().lower()
+        filtered = [
+            entry
+            for entry in logs
+            if (self._active_log_source == "all" or entry.get("source") == self._active_log_source)
+            and (not query or query in f"{entry.get('source', '')} {entry.get('message', '')}".lower())
+        ]
+        sig = f"{self._active_log_source}|{query}|{len(filtered)}|{filtered[-1]['id'] if filtered else 0}"
+        if sig == self._last_log_sig:
+            return
+        self._last_log_sig = sig
+
+        rows = []
+        for entry in filtered:
+            src = str(entry.get("source", "system"))
+            lvl = str(entry.get("level", "info"))
+            src_col = LOG_SOURCE_COLORS.get(src, "#a7becb")
+            msg_col = "#ebf3f7"
+            if lvl == "warn":
+                msg_col = "#ebb35e"
+            elif lvl == "error":
+                msg_col = "#ee7d7d"
+            elif lvl == "success":
+                msg_col = "#67d9a6"
+            rows.append(
+                f"<div style='margin-bottom:2px;'>"
+                f"<span style='color:#76919f;'>{html.escape(str(entry.get('time', '')))}</span> "
+                f"<span style='color:{src_col}; font-weight:700;'>[{html.escape(src.upper())}]</span> "
+                f"<span style='color:{msg_col};'>{html.escape(str(entry.get('message', '')))}</span>"
+                f"</div>"
+            )
+        self._log_view.setHtml("".join(rows))
+        if self._autoscroll_chk.isChecked():
+            sb = self._log_view.verticalScrollBar()
+            sb.setValue(sb.maximum())
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
+        self._bridge.stop()
+        super().closeEvent(event)
+
+
+def create_qt_application() -> QtWidgets.QApplication:
+    """Return the active QApplication with Aiona styling applied."""
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        app = QtWidgets.QApplication(sys.argv[:1])
+    app.setStyleSheet(DESKTOP_QSS)
+    return app
+
+
+def run_pyside6_ui(engine: AionaUiEngine) -> int:
+    """Start the engine and run the PySide6 desktop testing UI event loop."""
+    qt_app = create_qt_application()
+    engine.start()
+    window = AionaMainWindow(engine)
+    window.show()
+    try:
+        return int(qt_app.exec())
+    finally:
+        engine.stop()

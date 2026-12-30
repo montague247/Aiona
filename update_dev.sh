@@ -45,7 +45,8 @@ python -m pip install --upgrade \
     sounddevice \
     sherpa-onnx \
     piper-tts \
-    huggingface-hub
+    huggingface-hub \
+    PySide6-Essentials
 
 "$script_dir/Charon/update_dev.sh" Aiona
 
@@ -57,6 +58,7 @@ import sounddevice
 import onnxruntime
 import openwakeword
 import sherpa_onnx
+import PySide6
 
 print(f"Python version: {platform.python_version()}")
 print(f"Architecture: {platform.machine()}")
@@ -66,4 +68,5 @@ print(f"ONNX Runtime version: {onnxruntime.__version__}")
 print(f"OpenWakeWord version: {version('openwakeword')}")
 print(f"Sherpa-ONNX version: {sherpa_onnx.__version__}")
 print(f"Piper-TTS version: {version('piper-tts')}")
+print(f"PySide6 version: {PySide6.__version__}")
 PY

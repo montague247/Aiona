@@ -36,7 +36,7 @@ source "$repo_root/Charon/scripts/activate_env.sh"
 
 if [ "${AIONA_UPDATE_DEPS:-0}" = "1" ] || ! python - <<'PY' >/dev/null 2>&1
 import importlib
-for mod in ("openwakeword", "onnxruntime", "sherpa_onnx", "piper_tts", "huggingface_hub", "numpy", "scipy", "sounddevice", "requests", "tqdm"):
+for mod in ("openwakeword", "onnxruntime", "sherpa_onnx", "piper_tts", "huggingface_hub", "numpy", "scipy", "sounddevice", "requests", "tqdm", "PySide6"):
     importlib.import_module(mod)
 PY
 then
@@ -53,7 +53,8 @@ then
         scipy \
         sounddevice \
         requests \
-        tqdm
+        tqdm \
+        PySide6-Essentials
 fi
 
 PYTHONPATH="$repo_root/services${PYTHONPATH:+:$PYTHONPATH}" \

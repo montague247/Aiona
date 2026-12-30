@@ -36,6 +36,11 @@
     ttsTestForm: document.getElementById('tts-test-form'),
     ttsTestInput: document.getElementById('tts-test-input'),
     ttsStopBtn: document.getElementById('tts-stop-btn'),
+    coronaCanvas: document.getElementById('corona-canvas'),
+    coronaHeadline: document.getElementById('corona-headline'),
+    coronaDetail: document.getElementById('corona-detail'),
+    coronaOutputDb: document.getElementById('corona-output-db'),
+    coronaVoiceChip: document.getElementById('corona-voice-chip'),
 
     logAutoScroll: document.getElementById('log-autoscroll'),
     clearLogsBtn: document.getElementById('clear-logs-btn'),
@@ -76,6 +81,169 @@
   let logSearchText = '';
   let lastLogSignature = '';
   let lastChatSignature = '';
+
+  const coronaState = {
+    level: 0,
+    targetLevel: 0,
+    bands: new Array(24).fill(0),
+    targetBands: new Array(24).fill(0),
+    speaking: false,
+    mode: 'standby',
+    phase: 'idle',
+  };
+
+  function getCoronaPalette(mode, phase, speaking) {
+    if (speaking || phase === 'speaking') {
+      return { inner: '#8ff5e3', mid: '#54c7bc', outer: '#67d9a6' };
+    }
+    if (phase === 'thinking') {
+      return { inner: '#b8ccff', mid: '#88a7f2', outer: '#54c7bc' };
+    }
+    if (mode === 'registering') {
+      return { inner: '#f3d08f', mid: '#88a7f2', outer: '#54c7bc' };
+    }
+    if (mode === 'standby') {
+      return { inner: '#f6cf8a', mid: '#ebb35e', outer: '#a87c39' };
+    }
+    return { inner: '#82ece0', mid: '#54c7bc', outer: '#67d9a6' };
+  }
+
+  function startCoronaAnimation() {
+    const canvas = el.coronaCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    function drawFrame(nowMs) {
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.clientWidth || 176;
+      const cssH = canvas.clientHeight || 176;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      coronaState.level += (coronaState.targetLevel - coronaState.level) * 0.24;
+      for (let i = 0; i < coronaState.bands.length; i++) {
+        coronaState.bands[i] += (coronaState.targetBands[i] - coronaState.bands[i]) * 0.28;
+      }
+
+      const t = nowMs * 0.001;
+      const cx = cssW * 0.5;
+      const cy = cssH * 0.5;
+      const coreRadius = Math.min(cssW, cssH) * 0.21;
+      const palette = getCoronaPalette(coronaState.mode, coronaState.phase, coronaState.speaking);
+      const lvl = coronaState.level;
+      const ambientPulse = 0.5 + 0.5 * Math.sin(t * (coronaState.speaking ? 4.2 : 1.7));
+
+      // Outer atmospheric corona halo
+      const haloRadius = coreRadius * (2.05 + lvl * 0.95 + ambientPulse * 0.08);
+      const haloGrad = ctx.createRadialGradient(cx, cy, coreRadius * 0.7, cx, cy, haloRadius);
+      haloGrad.addColorStop(0, `${palette.mid}55`);
+      haloGrad.addColorStop(0.55, `${palette.outer}22`);
+      haloGrad.addColorStop(1, 'rgba(13, 22, 28, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Harmonic radial corona envelope (mirrored FFT bands + subtle organic wave)
+      const pointCount = 64;
+      const bandLen = coronaState.bands.length;
+      const computePoint = (idx, layerScale, phaseShift) => {
+        const theta = (idx / pointCount) * Math.PI * 2;
+        const mirrorPos = Math.abs(((idx % pointCount) / pointCount) * 2 - 1);
+        const bandFloat = mirrorPos * (bandLen - 1);
+        const b0 = Math.floor(bandFloat);
+        const b1 = Math.min(bandLen - 1, b0 + 1);
+        const frac = bandFloat - b0;
+        const energy = coronaState.bands[b0] * (1 - frac) + coronaState.bands[b1] * frac;
+        const ripple = Math.sin(theta * 5 + t * (coronaState.speaking ? 4.8 : 1.6) + phaseShift) * 0.5 + 0.5;
+        const idleBreath = 2.0 + ripple * (coronaState.mode === 'active' ? 3.5 : 2.0);
+        const voiceFlare = energy * (22.0 + lvl * 18.0) * layerScale;
+        const r = coreRadius + 5.0 + idleBreath + voiceFlare;
+        return {
+          x: cx + Math.cos(theta) * r,
+          y: cy + Math.sin(theta) * r,
+          theta,
+          energy,
+          r,
+        };
+      };
+
+      const drawCoronaLayer = (layerScale, phaseShift, fillAlpha, strokeAlpha) => {
+        const pts = [];
+        for (let i = 0; i < pointCount; i++) {
+          pts.push(computePoint(i, layerScale, phaseShift));
+        }
+        ctx.beginPath();
+        for (let i = 0; i < pointCount; i++) {
+          const curr = pts[i];
+          const next = pts[(i + 1) % pointCount];
+          const midX = (curr.x + next.x) * 0.5;
+          const midY = (curr.y + next.y) * 0.5;
+          if (i === 0) {
+            const prev = pts[pointCount - 1];
+            ctx.moveTo((prev.x + curr.x) * 0.5, (prev.y + curr.y) * 0.5);
+          }
+          ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
+        }
+        ctx.closePath();
+
+        const layerGrad = ctx.createRadialGradient(cx, cy, coreRadius * 0.85, cx, cy, coreRadius + 46);
+        layerGrad.addColorStop(0, `${palette.inner}${fillAlpha}`);
+        layerGrad.addColorStop(0.65, `${palette.mid}${fillAlpha}`);
+        layerGrad.addColorStop(1, 'rgba(13, 22, 28, 0)');
+        ctx.fillStyle = layerGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = `${palette.inner}${strokeAlpha}`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      };
+
+      drawCoronaLayer(1.18, 0.0, '24', '66');
+      drawCoronaLayer(0.86, 1.4, '38', 'aa');
+
+      // Solar rays during active output speech
+      if (lvl > 0.03) {
+        ctx.lineCap = 'round';
+        for (let i = 0; i < pointCount; i += 2) {
+          const pt = computePoint(i, 1.15, 0.4);
+          const rayLen = 4 + pt.energy * (14 + lvl * 12);
+          ctx.strokeStyle = `${palette.inner}${Math.min(180, Math.round(45 + pt.energy * 140)).toString(16).padStart(2, '0')}`;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(pt.theta) * (coreRadius + 3), cy + Math.sin(pt.theta) * (coreRadius + 3));
+          ctx.lineTo(cx + Math.cos(pt.theta) * (pt.r + rayLen * 0.35), cy + Math.sin(pt.theta) * (pt.r + rayLen * 0.35));
+          ctx.stroke();
+        }
+      }
+
+      // Inner luminous orb core
+      const coreGrad = ctx.createRadialGradient(cx - coreRadius * 0.25, cy - coreRadius * 0.25, 4, cx, cy, coreRadius);
+      coreGrad.addColorStop(0, '#294857');
+      coreGrad.addColorStop(0.7, '#12212a');
+      coreGrad.addColorStop(1, '#0b141a');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = palette.inner;
+      ctx.lineWidth = 2.0 + lvl * 1.4;
+      ctx.stroke();
+
+      ctx.restore();
+      requestAnimationFrame(drawFrame);
+    }
+
+    requestAnimationFrame(drawFrame);
+  }
 
   async function apiPost(path, payload = {}) {
     const resp = await fetch(path, {
@@ -255,6 +423,38 @@
     }
 
     const tts = state.tts;
+    coronaState.targetLevel = Number(tts.output_level || 0);
+    coronaState.speaking = Boolean(tts.speaking);
+    coronaState.mode = state.mode || 'standby';
+    coronaState.phase = state.activity_phase || 'idle';
+    if (Array.isArray(tts.output_bands) && tts.output_bands.length === coronaState.bands.length) {
+      coronaState.targetBands = tts.output_bands.map((v) => Number(v || 0));
+    }
+
+    if (el.coronaHeadline) {
+      if (tts.speaking) {
+        el.coronaHeadline.textContent = 'Speaking · Output Voice Active';
+        el.coronaDetail.textContent = 'Corona flares respond live to Aiona synthesized voice frequencies.';
+      } else if (state.activity_phase === 'thinking') {
+        el.coronaHeadline.textContent = 'Thinking · Generating Ollama Reply';
+        el.coronaDetail.textContent = 'Waiting for local Ollama response before TTS playback.';
+      } else if (state.mode === 'standby') {
+        el.coronaHeadline.textContent = `Standby · Waiting for "${state.wakeword.display_name}"`;
+        el.coronaDetail.textContent = 'Say the wake word or click Wake Now to start conversation.';
+      } else if (state.mode === 'registering') {
+        el.coronaHeadline.textContent = `Enrolling · ${state.registration.speaker_name || 'Speaker'}`;
+        el.coronaDetail.textContent = 'Guided voice enrollment in progress.';
+      } else {
+        el.coronaHeadline.textContent = 'Active · Listening for Speech';
+        el.coronaDetail.textContent = 'Continuous speaker identification and STT ready.';
+      }
+      el.coronaOutputDb.textContent = tts.speaking
+        ? `Output: ${Number(tts.output_dbfs || -120).toFixed(0)} dB`
+        : 'Output: idle';
+      const voiceName = (tts.voice || '--').split('/').pop().replace('.onnx', '');
+      el.coronaVoiceChip.textContent = `Voice: ${voiceName}`;
+    }
+
     el.ttsAutoplayToggle.checked = Boolean(tts.play_audio);
     if (document.activeElement !== el.ttsSpeedRange) {
       el.ttsSpeedRange.value = String(tts.length_scale);
@@ -493,7 +693,8 @@
     apiPost('/api/register/cancel').finally(() => el.registerDialog.close('cancel'));
   });
 
-  // Live SSE connection + initial state fetch
+  // Start smooth Corona animation loop & live SSE connection
+  startCoronaAnimation();
   fetch('/api/state')
     .then((r) => r.json())
     .then(renderState)

@@ -49,6 +49,26 @@
 
     <main class="workspace-grid">
       <section class="left-column">
+        <!-- Output Voice Corona Visualizer -->
+        <article class="card corona-card">
+          <div class="corona-stage">
+            <div class="corona-canvas-wrap">
+              <canvas id="corona-canvas" width="220" height="220" aria-label="Aiona voice output corona visualization"></canvas>
+            </div>
+            <div class="corona-info">
+              <span class="block-label">Output Voice Corona</span>
+              <strong class="corona-headline" id="corona-headline">Standby · Waiting for "aiona"</strong>
+              <p class="card-caption" id="corona-detail">
+                Output waveform flares react in real time when Aiona speaks.
+              </p>
+              <div class="corona-metrics">
+                <span class="chip mono" id="corona-output-db">Output: idle</span>
+                <span class="chip" id="corona-voice-chip">Voice: --</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
         <!-- Active & Registered Speakers -->
         <article class="card">
           <div class="card-header">

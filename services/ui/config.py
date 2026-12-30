@@ -109,8 +109,19 @@ class TtsConfig:
 
 @dataclass(frozen=True)
 class UiDisplayConfig:
+    type: str = "web"
     title: str = "Aiona Test Console"
     max_log_entries: int = 500
+
+
+def normalize_ui_type(value: str) -> str:
+    """Normalize supported UI frontend identifiers."""
+    normalized = value.strip().lower()
+    if normalized in {"desktop", "qt", "pyside6"}:
+        return "pyside6"
+    if normalized == "web":
+        return "web"
+    raise ValueError(f"Unsupported UI type '{value}'. Choose 'web' or 'pyside6'.")
 
 
 @dataclass(frozen=True)
@@ -227,6 +238,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             play_audio=bool(tts.get("play_audio", True)),
         ),
         ui=UiDisplayConfig(
+            type=normalize_ui_type(str(disp.get("type", "web"))),
             title=str(disp.get("title", "Aiona Test Console")),
             max_log_entries=int(disp.get("max_log_entries", 500)),
         ),

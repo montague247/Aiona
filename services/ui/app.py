@@ -12,7 +12,7 @@ from typing import Optional
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ui.config import DEFAULT_UI_CONFIG_PATH, load_ui_config
+from ui.config import DEFAULT_UI_CONFIG_PATH, load_ui_config, normalize_ui_type
 from ui.engine import AionaUiEngine
 from ui.server import create_http_server
 
@@ -26,6 +26,12 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         type=Path,
         default=DEFAULT_UI_CONFIG_PATH,
         help=f"Path to UI configuration JSON (default: {DEFAULT_UI_CONFIG_PATH}).",
+    )
+    parser.add_argument(
+        "--ui",
+        choices=("web", "pyside6", "desktop"),
+        default=None,
+        help="UI frontend to launch ('web' or 'pyside6'/'desktop'; defaults to config/ui.json).",
     )
     parser.add_argument(
         "--host",
@@ -75,6 +81,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = _parse_args(argv)
     config = load_ui_config(args.config)
 
+    if args.ui is not None:
+        config = replace(config, ui=replace(config.ui, type=normalize_ui_type(args.ui)))
     if args.host is not None:
         config = replace(config, server=replace(config.server, host=args.host))
     if args.port is not None:
@@ -91,6 +99,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         config = replace(config, session=replace(config.session, start_in_standby=False))
 
     engine = AionaUiEngine(config=config, enable_mic=not args.no_mic)
+    if config.ui.type == "pyside6":
+        from ui.desktop import run_pyside6_ui
+
+        return run_pyside6_ui(engine)
+
     server = create_http_server(engine, host=config.server.host, port=config.server.port)
     actual_port = server.server_address[1]
     url = f"http://{config.server.host}:{actual_port}"

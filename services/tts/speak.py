@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 import unicodedata
-from typing import Optional
+from typing import Callable, Optional
 import wave
 
 from huggingface_hub import hf_hub_download
@@ -228,6 +228,7 @@ class PiperTtsService:
         sample_rate: int,
         device: Optional[int | str] = None,
         stop_event: Optional[threading.Event] = None,
+        on_audio_chunk: Optional[Callable[[np.ndarray, int], None]] = None,
     ) -> bool:
         """Play float32 mono audio via sounddevice; returns True if completed without stop."""
         if audio.size == 0:
@@ -245,6 +246,8 @@ class PiperTtsService:
                     return False
                 end = min(offset + block_size, audio.size)
                 chunk = audio[offset:end]
+                if on_audio_chunk is not None:
+                    on_audio_chunk(chunk, sample_rate)
                 stream.write(chunk.reshape(-1, 1))
                 offset = end
         return True
@@ -259,6 +262,7 @@ class PiperTtsService:
         speaker_id: Optional[int] = None,
         device: Optional[int | str] = None,
         stop_event: Optional[threading.Event] = None,
+        on_audio_chunk: Optional[Callable[[np.ndarray, int], None]] = None,
     ) -> dict[str, object]:
         """Synthesize text and play it back via speakers."""
         audio, sample_rate, resolved_id = self.synthesize(
@@ -275,6 +279,7 @@ class PiperTtsService:
             sample_rate=sample_rate,
             device=device,
             stop_event=stop_event,
+            on_audio_chunk=on_audio_chunk,
         )
         return {
             "voice": resolved_id,

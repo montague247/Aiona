@@ -36,9 +36,10 @@ Aiona/
 │       ├── stt.py               # sherpa-onnx Whisper STT wrapper
 │       ├── ollama_client.py     # Local Ollama HTTP client
 │       ├── engine.py            # Standby/active state machine, audio & registration loop
-│       ├── server.py            # HTTP + SSE server for UI & API
-│       ├── app.py               # CLI entry point for UI service
-│       └── web/                 # Harmonic HTML/CSS/JS testing interface
+│       ├── server.py            # HTTP + SSE server for Web UI & API
+│       ├── desktop.py           # Native PySide6 desktop UI frontend with Corona visualizer
+│       ├── app.py               # CLI entry point for UI service (`--ui web|pyside6`)
+│       └── web/                 # Harmonic HTML/CSS/JS testing interface with Corona canvas
 ├── models/
 │   ├── wakeword/                # Pre-trained & custom .onnx wake-word models (e.g. aiona.onnx)
 │   ├── speaker/                 # Downloaded speaker ONNX models, profiles.json & clips (gitignored)
@@ -266,11 +267,14 @@ Use [scripts/tts.sh](scripts/tts.sh) (wrapping [services/tts/speak.py](services/
 
 ## Interactive Testing UI (`ui`)
 
-Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.json)) to launch the integrated testing console in your browser:
+Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.json)) to launch either the Web UI (`--ui web`, default) or the native desktop **PySide6** UI (`--ui pyside6` / `--ui desktop`):
 
 ```bash
-# Launch UI (defaults to standby listening for wake word 'aiona', 5-minute inactivity timeout)
+# Launch Web UI (defaults to standby listening for wake word 'aiona', 5-minute inactivity timeout)
 ./scripts/ui.sh
+
+# Launch native PySide6 desktop UI
+./scripts/ui.sh --ui pyside6
 
 # Customize config path, port, Ollama model, wake word, or start directly in active mode
 ./scripts/ui.sh --config config/ui.json --port 8765 --wakeword aiona --active
@@ -279,7 +283,8 @@ Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.js
 ./scripts/ui.sh --no-mic --no-browser
 ```
 
-The UI combines:
+Both UIs share the same backend orchestration and include:
+- **Output Voice Corona Visualization**: Real-time radial corona visualizer (HTML5 `<canvas>` in Web UI, custom `QPainter` widget in PySide6) driven by live TTS output FFT frequency bands and loudness.
 - **Standby & 5-Minute Timeout**: Waits for `aiona` (or any selected wake-word model) and returns automatically to standby after 5 minutes of inactivity.
 - **Continuous Speaker Identification**: Highlights the live and recently detected speakers with similarity scores and margins.
 - **Guided Speaker Registration**: Modal wizard (`Register User`) to enroll new voice profiles directly through the UI.

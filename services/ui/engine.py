@@ -63,6 +63,7 @@ from wakeword.test_model import (
 _EMPTY_TRANSCRIPT_RE = re.compile(r"^[\s\[\]().,!?*_~-]*$|^\[(?:blank_audio|music|silence|applause)\]$", re.IGNORECASE)
 MAX_SEGMENT_SECONDS = 20.0
 REGISTRATION_TRAILING_SILENCE_SECONDS = 0.75
+CORONA_BAND_COUNT = 24
 
 
 @dataclass
@@ -118,6 +119,7 @@ class AionaUiEngine:
         self._vad_path: Optional[Path] = None
         self._manager = None
         self._sample_counts: dict[str, int] = {}
+        self._enrolled_profiles: list[dict[str, Any]] = []
         self._current_speaker: Optional[dict[str, Any]] = None
         self._recent_speakers: dict[str, dict[str, Any]] = {}
         self._last_live_speaker: Optional[str] = None
@@ -144,6 +146,11 @@ class AionaUiEngine:
         self._tts_voice_pinned = False
         self._tts_length_scale = config.tts.length_scale
         self._tts_play_enabled = config.tts.play_audio
+        self._tts_voices = self._tts.list_available_voices()
+        self._output_level = 0.0
+        self._output_dbfs = -120.0
+        self._output_bands: list[float] = [0.0] * CORONA_BAND_COUNT
+        self._last_output_push = 0.0
 
         # Registration wizard state
         self._reg_state: dict[str, Any] = {"active": False}
@@ -244,6 +251,19 @@ class AionaUiEngine:
             )
             self._manager = manager
             self._sample_counts = sample_counts
+            enrolled = []
+            for name, entry in sorted(profiles_data.get("speakers", {}).items()):
+                samples = entry.get("samples", [])
+                total_sec = sum(float(s.get("duration_sec", 0.0)) for s in samples)
+                enrolled.append(
+                    {
+                        "name": name,
+                        "samples": len(samples),
+                        "duration_sec": round(total_sec, 1),
+                        "ready": name in sample_counts,
+                    }
+                )
+            self._enrolled_profiles = enrolled
         if skipped:
             self.add_log(
                 "speaker",
@@ -376,19 +396,7 @@ class AionaUiEngine:
         """Return a JSON-serializable snapshot of the full UI state."""
         with self._lock:
             recent = self._prune_recent_speakers_locked()
-            profiles_data = load_profiles(self.config.speaker.profiles_path)
-            enrolled = []
-            for name, entry in sorted(profiles_data.get("speakers", {}).items()):
-                samples = entry.get("samples", [])
-                total_sec = sum(float(s.get("duration_sec", 0.0)) for s in samples)
-                enrolled.append(
-                    {
-                        "name": name,
-                        "samples": len(samples),
-                        "duration_sec": round(total_sec, 1),
-                        "ready": name in self._sample_counts,
-                    }
-                )
+            enrolled = list(self._enrolled_profiles)
 
             return {
                 "title": self.config.ui.title,
@@ -434,7 +442,10 @@ class AionaUiEngine:
                     "length_scale": self._tts_length_scale,
                     "play_audio": self._tts_play_enabled,
                     "speaking": self._tts_playing.is_set(),
-                    "voices": self._tts.list_available_voices(),
+                    "output_level": round(self._output_level, 3),
+                    "output_dbfs": round(self._output_dbfs, 1),
+                    "output_bands": [round(float(x), 3) for x in self._output_bands],
+                    "voices": list(self._tts_voices),
                 },
                 "registration": dict(self._reg_state),
                 "messages": list(self._messages),
@@ -742,6 +753,38 @@ class AionaUiEngine:
                     )
         self._notify_subscribers()
 
+    def _on_tts_audio_chunk(self, chunk: np.ndarray, sample_rate: int) -> None:
+        """Compute smoothed spectral energy bands and level from active TTS output audio."""
+        if chunk.size == 0:
+            return
+        dbfs = compute_rms_dbfs(chunk)
+        level = max(0.0, min(1.0, (dbfs + 54.0) / 48.0))
+
+        # Compute log-spaced FFT magnitude bands across speech frequencies (80 Hz - 7.5 kHz)
+        windowed = chunk.astype(np.float32) * np.hanning(chunk.size).astype(np.float32)
+        spectrum = np.abs(np.fft.rfft(windowed))
+        freqs = np.fft.rfftfreq(chunk.size, d=1.0 / max(1, sample_rate))
+        edges = np.geomspace(80.0, min(7500.0, max(1000.0, sample_rate * 0.45)), CORONA_BAND_COUNT + 1)
+        bands: list[float] = []
+        for idx in range(CORONA_BAND_COUNT):
+            mask = (freqs >= edges[idx]) & (freqs <= edges[idx + 1])
+            energy = float(np.mean(spectrum[mask])) if np.any(mask) else 0.0
+            norm_val = float(np.tanh(energy * 0.14))
+            prev = self._output_bands[idx]
+            bands.append(0.45 * prev + 0.55 * norm_val)
+
+        now = time.monotonic()
+        should_push = False
+        with self._lock:
+            self._output_dbfs = dbfs
+            self._output_level = 0.4 * self._output_level + 0.6 * level
+            self._output_bands = bands
+            if now - self._last_output_push >= 0.04:
+                self._last_output_push = now
+                should_push = True
+        if should_push:
+            self._notify_subscribers()
+
     def _speak_text(
         self,
         text: str,
@@ -780,6 +823,7 @@ class AionaUiEngine:
                 noise_w_scale=self.config.tts.noise_w_scale,
                 device=device,
                 stop_event=self._tts_stop_event,
+                on_audio_chunk=self._on_tts_audio_chunk,
             )
             status_word = "Spoke" if info["completed"] else "Stopped early"
             self.add_log(
@@ -791,6 +835,10 @@ class AionaUiEngine:
         finally:
             self._tts_playing.clear()
             with self._lock:
+                self._output_level = 0.0
+                self._output_dbfs = -120.0
+                self._output_bands = [0.0] * CORONA_BAND_COUNT
+                self._tts_voices = self._tts.list_available_voices()
                 if self._mode == "active":
                     self._activity_phase = "listening"
                 else:
