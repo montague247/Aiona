@@ -120,12 +120,15 @@ During training, `train_model.py`:
 # List all models defined in the config file
 .venv/bin/python services/wakeword/train_model.py --list-models
 
+# Refresh the 'languages' catalog in config from rhasspy/piper-voices (preserving overrides)
+.venv/bin/python services/wakeword/train_model.py --update-languages
+
 # Train a specific model from the config (or a custom config file)
 ./scripts/train_model.sh --model aiona
 ./scripts/train_model.sh --config path/to/config.json --model jarvis-en-gb
 
-# Override phrase or hyperparameters from the CLI
-./scripts/train_model.sh --model aiona --phrase "aiona" --epochs 60
+# Override phrase, max voices per language, or hyperparameters from the CLI
+./scripts/train_model.sh --model aiona --phrase "aiona" --max-voices 8 --epochs 60
 
 # Fast offline smoke run without downloading MIT RIR / ESC-50 / FP datasets
 ./scripts/train_model.sh --model aiona --skip-external-datasets --positive-samples 50 --negative-samples 80 --augmentation-rounds 2 --epochs 15 --output /tmp/test_aiona.onnx

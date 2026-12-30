@@ -69,6 +69,7 @@ GLOBAL_SETTING_KEYS = {
     "phrase",
     "positive_variants",
     "enabled",
+    "max_voices",
     "positive_samples",
     "negative_samples",
     "augmentation_rounds",
@@ -91,6 +92,7 @@ DEFAULT_GLOBALS: dict[str, Any] = {
     "phrase": None,
     "positive_variants": None,
     "enabled": True,
+    "max_voices": None,
     "positive_samples": 2000,
     "negative_samples": 3000,
     "augmentation_rounds": 6,
@@ -300,23 +302,34 @@ def _resolve_language_target(
             if weight <= 0:
                 raise ValueError(f"Weight for language '{lang_code}' must be > 0 (got {weight}).")
 
-    # Voices inheritance + additive extra_voices
-    voices: tuple[str, ...] = ()
+    voices_raw: tuple[str, ...] = ()
     for layer in [*preset_chain, lang_override]:
         if "voices" in layer and layer["voices"] is not None:
             raw_voices = layer["voices"]
             if not isinstance(raw_voices, list):
                 raise ValueError(f"Language '{lang_code}' voices must be a list.")
-            voices = tuple(dict.fromkeys(str(v) for v in raw_voices))
+            voices_raw = tuple(dict.fromkeys(str(v) for v in raw_voices))
         if "extra_voices" in layer and layer["extra_voices"] is not None:
             raw_extra = layer["extra_voices"]
             if not isinstance(raw_extra, list):
                 raise ValueError(f"Language '{lang_code}' extra_voices must be a list.")
-            voices = _dedupe_extend(voices, (str(v) for v in raw_extra))
-    if not voices:
+            voices_raw = _dedupe_extend(voices_raw, (str(v) for v in raw_extra))
+    if not voices_raw:
         raise ValueError(
             f"Language '{lang_code}' must define a non-empty 'voices' list (either globally or per model)."
         )
+
+    max_voices = global_cfg.get("max_voices")
+    for layer in [*preset_chain, model_entry, lang_override]:
+        if "max_voices" in layer and layer["max_voices"] is not None:
+            max_voices = layer["max_voices"]
+    if max_voices is not None:
+        max_voices_int = int(max_voices)
+        if max_voices_int <= 0:
+            raise ValueError(f"max_voices for '{lang_code}' must be > 0 (got {max_voices_int}).")
+        voices = voices_raw[:max_voices_int]
+    else:
+        voices = voices_raw
 
     # Positive variants inheritance (global -> languages -> model -> model.languages) + extra_positive_variants
     variant_layers: list[tuple[int, dict[str, Any]]] = [(0, global_cfg)]
@@ -416,6 +429,97 @@ def _distribute_missing_weights(
             )
         )
     return tuple(finalized)
+
+
+def _save_config_file(config_path: Path, data: dict[str, Any]) -> None:
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    if config_path.suffix.lower() in {".yaml", ".yml"}:
+        text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    else:
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    config_path.write_text(text, encoding="utf-8")
+
+
+def fetch_piper_languages(local_files_only: bool = False) -> tuple[dict[str, dict[str, Any]], int]:
+    """Fetch supported Piper language families and regional locales from rhasspy/piper-voices."""
+    voices_json_path = hf_hub_download(
+        repo_id=PIPER_VOICES_REPO,
+        filename="voices.json",
+        local_files_only=local_files_only,
+    )
+    catalog = json.loads(Path(voices_json_path).read_text(encoding="utf-8"))
+
+    quality_rank = {"medium": 0, "low": 1, "high": 2, "x_low": 3}
+    best_per_speaker: dict[tuple[str, str], tuple[int, str, str]] = {}
+
+    for voice_info in catalog.values():
+        if not isinstance(voice_info, dict):
+            continue
+        lang_meta = voice_info.get("language") or {}
+        locale_code = str(lang_meta.get("code", "")).strip()
+        family_code = str(lang_meta.get("family", "")).strip() or _base_language_code(locale_code) or locale_code
+        speaker_name = str(voice_info.get("name", "")).strip()
+        quality = str(voice_info.get("quality", "")).strip()
+        onnx_files = sorted(f for f in (voice_info.get("files") or {}) if f.endswith(".onnx"))
+        if not locale_code or not family_code or not onnx_files:
+            continue
+
+        rank = quality_rank.get(quality, 99)
+        key = (locale_code, speaker_name or onnx_files[0])
+        if key not in best_per_speaker or rank < best_per_speaker[key][0]:
+            best_per_speaker[key] = (rank, family_code, onnx_files[0])
+
+    family_voices: dict[str, list[str]] = {}
+    locale_voices: dict[str, list[str]] = {}
+    family_locales: dict[str, set[str]] = {}
+
+    for (locale_code, _), (_, family_code, onnx_rel) in sorted(best_per_speaker.items()):
+        family_voices.setdefault(family_code, []).append(onnx_rel)
+        locale_voices.setdefault(locale_code, []).append(onnx_rel)
+        family_locales.setdefault(family_code, set()).add(locale_code)
+
+    entries: dict[str, dict[str, Any]] = {}
+    all_keys = sorted(set(family_voices) | set(locale_voices))
+    for code in all_keys:
+        if code in family_voices:
+            entries[code] = {"voices": sorted(dict.fromkeys(family_voices[code]))}
+        else:
+            family_code = _base_language_code(code)
+            if family_code and len(family_locales.get(family_code, set())) == 1:
+                # Single-locale family: region inherits voices from its base family
+                entries[code] = {}
+            else:
+                entries[code] = {"voices": sorted(dict.fromkeys(locale_voices[code]))}
+
+    return entries, len(best_per_speaker)
+
+
+def update_languages_config(config_path: Path, local_files_only: bool = False) -> tuple[int, int]:
+    """Update the 'languages' section of config_path from the Piper voices catalog while preserving overrides."""
+    config_data = _load_config_file(config_path) if config_path.is_file() else {}
+    existing_langs = config_data.get("languages") or {}
+    if not isinstance(existing_langs, dict):
+        raise ValueError("'languages' section in config must be an object.")
+
+    catalog_entries, voice_count = fetch_piper_languages(local_files_only=local_files_only)
+    updated_langs: dict[str, Any] = {}
+
+    all_codes = sorted(set(catalog_entries) | set(existing_langs))
+    for code in all_codes:
+        existing_entry = existing_langs.get(code)
+        merged_entry: dict[str, Any] = (
+            dict(existing_entry) if isinstance(existing_entry, dict) else {}
+        )
+        if code in catalog_entries:
+            if "voices" in catalog_entries[code]:
+                merged_entry["voices"] = catalog_entries[code]["voices"]
+            else:
+                merged_entry.pop("voices", None)
+        updated_langs[code] = merged_entry
+
+    config_data["languages"] = updated_langs
+    _save_config_file(config_path, config_data)
+    return len(updated_langs), voice_count
 
 
 def _build_training_specs(
@@ -810,9 +914,11 @@ def _synthesize_piper_audio(
     length_scale: float,
     noise_scale: float,
     noise_w_scale: float,
+    speaker_id: Optional[int] = None,
 ) -> np.ndarray:
     """Synthesize a phrase with Piper and return normalized 16 kHz float32 mono audio."""
     syn_config = SynthesisConfig(
+        speaker_id=speaker_id,
         length_scale=length_scale,
         noise_scale=noise_scale,
         noise_w_scale=noise_w_scale,
@@ -919,12 +1025,15 @@ def _generate_base_tts_clips(
         for idx in tqdm(range(count), desc=desc):
             voice = voices[idx % len(voices)]
             phrase = phrases[idx % len(phrases)]
+            num_speakers = int(getattr(getattr(voice, "config", None), "num_speakers", 1) or 1)
+            speaker_id = rng.randrange(num_speakers) if num_speakers > 1 else None
             audio = _synthesize_piper_audio(
                 voice=voice,
                 text=phrase,
                 length_scale=rng.choice(length_scales),
                 noise_scale=rng.choice(noise_scales),
                 noise_w_scale=rng.choice(noise_w_scales),
+                speaker_id=speaker_id,
             )
             if audio.size >= int(0.15 * SAMPLE_RATE):
                 clips.append(SynthesizedClip(audio=audio, label=label, language=language))
@@ -1482,7 +1591,13 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="List all models defined in the config file and exit.",
     )
+    parser.add_argument(
+        "--update-languages",
+        action="store_true",
+        help="Update the config file's 'languages' catalog from rhasspy/piper-voices and exit.",
+    )
     parser.add_argument("--phrase", type=str, default=None, help="Override wake-word phrase")
+    parser.add_argument("--max-voices", type=int, default=None, help="Override max Piper voices loaded per language")
     parser.add_argument("--output", type=Path, default=None, help="Override output ONNX path (single model only)")
     parser.add_argument("--models-dir", type=Path, default=None, help="Override shared openWakeWord models directory")
     parser.add_argument("--voices-dir", type=Path, default=None, help="Override Piper voices cache directory")
@@ -1512,6 +1627,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     cli_overrides: dict[str, Any] = {
         "phrase": args.phrase,
+        "max_voices": args.max_voices,
         "output": args.output,
         "models_dir": args.models_dir,
         "voices_dir": args.voices_dir,
@@ -1532,6 +1648,15 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         config_path = _resolve_repo_path(args.config)
+
+        if args.update_languages:
+            num_langs, num_voices = update_languages_config(config_path)
+            print(
+                f"Updated {num_langs} language/region entries ({num_voices} unique speaker voices) in {config_path}",
+                flush=True,
+            )
+            return 0
+
         config_data = _load_config_file(config_path)
 
         if args.list_models:

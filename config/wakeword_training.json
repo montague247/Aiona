@@ -12,8 +12,8 @@
       "{Phrase}",
       "{Phrase}!"
     ],
-    "positive_samples": 200000,
-    "negative_samples": 300000,
+    "positive_samples": 20000,
+    "negative_samples": 30000,
     "augmentation_rounds": 1,
     "layer_dim": 128,
     "n_blocks": 2,
@@ -27,13 +27,75 @@
     "seed": 42
   },
   "languages": {
+    "af": {
+      "voices": [
+        "af/af_ZA/google/medium/af_ZA-google-medium.onnx"
+      ]
+    },
+    "af_ZA": {},
+    "ar": {
+      "voices": [
+        "ar/ar_JO/clartts/medium/ar_JO-clartts-medium.onnx",
+        "ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx"
+      ]
+    },
+    "ar_JO": {},
+    "as": {
+      "voices": [
+        "as/as_IN/rasa_female/medium/as_IN-rasa_female-medium.onnx",
+        "as/as_IN/rasa_male/medium/as_IN-rasa_male-medium.onnx"
+      ]
+    },
+    "as_IN": {},
+    "bg": {
+      "voices": [
+        "bg/bg_BG/dimitar/medium/bg_BG-dimitar-medium.onnx"
+      ]
+    },
+    "bg_BG": {},
+    "bn": {
+      "voices": [
+        "bn/bn_BD/google/medium/bn_BD-google-medium.onnx"
+      ]
+    },
+    "bn_BD": {},
+    "ca": {
+      "voices": [
+        "ca/ca_ES/upc_ona/medium/ca_ES-upc_ona-medium.onnx",
+        "ca/ca_ES/upc_pau/x_low/ca_ES-upc_pau-x_low.onnx"
+      ]
+    },
+    "ca_ES": {},
+    "cs": {
+      "voices": [
+        "cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx",
+        "cs/cs_CZ/kasandra/medium/cs_CZ-kasandra-medium.onnx"
+      ]
+    },
+    "cs_CZ": {},
+    "cy": {
+      "voices": [
+        "cy/cy_GB/bu_tts/medium/cy_GB-bu_tts-medium.onnx",
+        "cy/cy_GB/gwryw_gogleddol/medium/cy_GB-gwryw_gogleddol-medium.onnx"
+      ]
+    },
+    "cy_GB": {},
+    "da": {
+      "voices": [
+        "da/da_DK/talesyntese/medium/da_DK-talesyntese-medium.onnx"
+      ]
+    },
+    "da_DK": {},
     "de": {
       "voices": [
-        "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
-        "de/de_DE/kerstin/low/de_DE-kerstin-low.onnx",
+        "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx",
         "de/de_DE/karlsson/low/de_DE-karlsson-low.onnx",
+        "de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+        "de/de_DE/mls/medium/de_DE-mls-medium.onnx",
+        "de/de_DE/pavoque/low/de_DE-pavoque-low.onnx",
         "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
-        "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx"
+        "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+        "de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx"
       ],
       "negative_phrases": [
         "iona",
@@ -79,12 +141,47 @@
         "es ist alles gut"
       ]
     },
+    "de_DE": {},
+    "el": {
+      "voices": [
+        "el/el_GR/joy/medium/el_GR-joy-medium.onnx",
+        "el/el_GR/rapunzelina/medium/el_GR-rapunzelina-medium.onnx"
+      ]
+    },
+    "el_GR": {},
     "en": {
       "voices": [
-        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en/en_GB/alan/medium/en_GB-alan-medium.onnx",
+        "en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+        "en/en_GB/aru/medium/en_GB-aru-medium.onnx",
+        "en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+        "en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx",
+        "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx",
+        "en/en_GB/semaine/medium/en_GB-semaine-medium.onnx",
+        "en/en_GB/southern_english_female/medium/en_GB-southern_english_female-medium.onnx",
+        "en/en_GB/vctk/medium/en_GB-vctk-medium.onnx",
         "en/en_US/amy/medium/en_US-amy-medium.onnx",
+        "en/en_US/arctic/medium/en_US-arctic-medium.onnx",
+        "en/en_US/bryce/medium/en_US-bryce-medium.onnx",
+        "en/en_US/danny/medium/en_US-danny-medium.onnx",
+        "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+        "en/en_US/hfc_male/medium/en_US-hfc_male-medium.onnx",
+        "en/en_US/hifi_tts_92/medium/en_US-hifi_tts_92-medium.onnx",
+        "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "en/en_US/john/medium/en_US-john-medium.onnx",
+        "en/en_US/kathleen/medium/en_US-kathleen-medium.onnx",
+        "en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+        "en/en_US/kusal/medium/en_US-kusal-medium.onnx",
+        "en/en_US/l2arctic/medium/en_US-l2arctic-medium.onnx",
+        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en/en_US/libritts/high/en_US-libritts-high.onnx",
+        "en/en_US/libritts_r/medium/en_US-libritts_r-medium.onnx",
+        "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+        "en/en_US/mike/medium/en_US-mike-medium.onnx",
+        "en/en_US/norman/medium/en_US-norman-medium.onnx",
+        "en/en_US/reza_ibrahim/medium/en_US-reza_ibrahim-medium.onnx",
         "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
-        "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+        "en/en_US/sam/medium/en_US-sam-medium.onnx"
       ],
       "negative_phrases": [
         "iona",
@@ -114,18 +211,464 @@
         "hey hannah"
       ]
     },
-    "en_US": {
-      "voices": [
-        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-        "en/en_US/amy/medium/en_US-amy-medium.onnx",
-        "en/en_US/ryan/medium/en_US-ryan-medium.onnx"
-      ]
-    },
     "en_GB": {
       "voices": [
-        "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+        "en/en_GB/alan/medium/en_GB-alan-medium.onnx",
+        "en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+        "en/en_GB/aru/medium/en_GB-aru-medium.onnx",
+        "en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+        "en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx",
+        "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx",
+        "en/en_GB/semaine/medium/en_GB-semaine-medium.onnx",
+        "en/en_GB/southern_english_female/medium/en_GB-southern_english_female-medium.onnx",
+        "en/en_GB/vctk/medium/en_GB-vctk-medium.onnx"
       ]
-    }
+    },
+    "en_US": {
+      "voices": [
+        "en/en_US/amy/medium/en_US-amy-medium.onnx",
+        "en/en_US/arctic/medium/en_US-arctic-medium.onnx",
+        "en/en_US/bryce/medium/en_US-bryce-medium.onnx",
+        "en/en_US/danny/medium/en_US-danny-medium.onnx",
+        "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+        "en/en_US/hfc_male/medium/en_US-hfc_male-medium.onnx",
+        "en/en_US/hifi_tts_92/medium/en_US-hifi_tts_92-medium.onnx",
+        "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "en/en_US/john/medium/en_US-john-medium.onnx",
+        "en/en_US/kathleen/medium/en_US-kathleen-medium.onnx",
+        "en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+        "en/en_US/kusal/medium/en_US-kusal-medium.onnx",
+        "en/en_US/l2arctic/medium/en_US-l2arctic-medium.onnx",
+        "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en/en_US/libritts/high/en_US-libritts-high.onnx",
+        "en/en_US/libritts_r/medium/en_US-libritts_r-medium.onnx",
+        "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+        "en/en_US/mike/medium/en_US-mike-medium.onnx",
+        "en/en_US/norman/medium/en_US-norman-medium.onnx",
+        "en/en_US/reza_ibrahim/medium/en_US-reza_ibrahim-medium.onnx",
+        "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+        "en/en_US/sam/medium/en_US-sam-medium.onnx"
+      ]
+    },
+    "es": {
+      "voices": [
+        "es/es_AR/daniela/high/es_AR-daniela-high.onnx",
+        "es/es_ES/carlfm/medium/es_ES-carlfm-medium.onnx",
+        "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+        "es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx",
+        "es/es_MX/ald/medium/es_MX-ald-medium.onnx",
+        "es/es_MX/claude/high/es_MX-claude-high.onnx"
+      ]
+    },
+    "es_AR": {
+      "voices": [
+        "es/es_AR/daniela/high/es_AR-daniela-high.onnx"
+      ]
+    },
+    "es_ES": {
+      "voices": [
+        "es/es_ES/carlfm/medium/es_ES-carlfm-medium.onnx",
+        "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+        "es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx"
+      ]
+    },
+    "es_MX": {
+      "voices": [
+        "es/es_MX/ald/medium/es_MX-ald-medium.onnx",
+        "es/es_MX/claude/high/es_MX-claude-high.onnx"
+      ]
+    },
+    "et": {
+      "voices": [
+        "et/et_EE/news/medium/et_EE-news-medium.onnx"
+      ]
+    },
+    "et_EE": {},
+    "eu": {
+      "voices": [
+        "eu/eu_ES/antton/medium/eu_ES-antton-medium.onnx",
+        "eu/eu_ES/maider/medium/eu_ES-maider-medium.onnx"
+      ]
+    },
+    "eu_ES": {},
+    "fa": {
+      "voices": [
+        "fa/fa_IR/amir/medium/fa_IR-amir-medium.onnx",
+        "fa/fa_IR/ganji/medium/fa_IR-ganji-medium.onnx",
+        "fa/fa_IR/ganji_adabi/medium/fa_IR-ganji_adabi-medium.onnx",
+        "fa/fa_IR/gyro/medium/fa_IR-gyro-medium.onnx",
+        "fa/fa_IR/magnoliasis/medium/fa_IR-magnoliasis-medium.onnx",
+        "fa/fa_IR/reza_ibrahim/medium/fa_IR-reza_ibrahim-medium.onnx"
+      ]
+    },
+    "fa_IR": {},
+    "fi": {
+      "voices": [
+        "fi/fi_FI/harri/medium/fi_FI-harri-medium.onnx"
+      ]
+    },
+    "fi_FI": {},
+    "fr": {
+      "voices": [
+        "fr/fr_FR/gilles/medium/fr_FR-gilles-medium.onnx",
+        "fr/fr_FR/mls/medium/fr_FR-mls-medium.onnx",
+        "fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx",
+        "fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx",
+        "fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx"
+      ]
+    },
+    "fr_FR": {},
+    "gu": {
+      "voices": [
+        "gu/gu_IN/google/medium/gu_IN-google-medium.onnx"
+      ]
+    },
+    "gu_IN": {},
+    "he": {
+      "voices": [
+        "he/he_IL/saspeech/medium/he_IL-saspeech-medium.onnx"
+      ]
+    },
+    "he_IL": {},
+    "hi": {
+      "voices": [
+        "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx",
+        "hi/hi_IN/priyamvada/medium/hi_IN-priyamvada-medium.onnx",
+        "hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx"
+      ]
+    },
+    "hi_IN": {},
+    "hu": {
+      "voices": [
+        "hu/hu_HU/anna/medium/hu_HU-anna-medium.onnx",
+        "hu/hu_HU/berta/medium/hu_HU-berta-medium.onnx",
+        "hu/hu_HU/imre/medium/hu_HU-imre-medium.onnx"
+      ]
+    },
+    "hu_HU": {},
+    "hy": {
+      "voices": [
+        "hy/hy_AM/gor/medium/hy_AM-gor-medium.onnx"
+      ]
+    },
+    "hy_AM": {},
+    "id": {
+      "voices": [
+        "id/id_ID/news_tts/medium/id_ID-news_tts-medium.onnx"
+      ]
+    },
+    "id_ID": {},
+    "is": {
+      "voices": [
+        "is/is_IS/bui/medium/is_IS-bui-medium.onnx",
+        "is/is_IS/salka/medium/is_IS-salka-medium.onnx",
+        "is/is_IS/steinn/medium/is_IS-steinn-medium.onnx",
+        "is/is_IS/talromur/medium/is_IS-talromur-medium.onnx",
+        "is/is_IS/ugla/medium/is_IS-ugla-medium.onnx"
+      ]
+    },
+    "is_IS": {},
+    "it": {
+      "voices": [
+        "it/it_IT/paola/medium/it_IT-paola-medium.onnx",
+        "it/it_IT/riccardo/x_low/it_IT-riccardo-x_low.onnx",
+        "it/it_IT/serena/medium/it_IT-serena-medium.onnx"
+      ]
+    },
+    "it_IT": {},
+    "ja": {
+      "voices": [
+        "ja/ja_JP/hi_fi_captain/medium/ja_JP-hi_fi_captain-medium.onnx",
+        "ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx"
+      ]
+    },
+    "ja_JP": {},
+    "ka": {
+      "voices": [
+        "ka/ka_GE/natia/medium/ka_GE-natia-medium.onnx"
+      ]
+    },
+    "ka_GE": {},
+    "kk": {
+      "voices": [
+        "kk/kk_KZ/iseke/x_low/kk_KZ-iseke-x_low.onnx",
+        "kk/kk_KZ/issai/high/kk_KZ-issai-high.onnx",
+        "kk/kk_KZ/raya/x_low/kk_KZ-raya-x_low.onnx"
+      ]
+    },
+    "kk_KZ": {},
+    "kn": {
+      "voices": [
+        "kn/kn_IN/google/medium/kn_IN-google-medium.onnx"
+      ]
+    },
+    "kn_IN": {},
+    "ko": {
+      "voices": [
+        "ko/ko_KR/kss/medium/ko_KR-kss-medium.onnx"
+      ]
+    },
+    "ko_KR": {},
+    "ku": {
+      "voices": [
+        "ku/ku_TR/berfin_renas/medium/ku_TR-berfin_renas-medium.onnx"
+      ]
+    },
+    "ku_TR": {},
+    "lb": {
+      "voices": [
+        "lb/lb_LU/marylux/medium/lb_LU-marylux-medium.onnx"
+      ]
+    },
+    "lb_LU": {},
+    "lt": {
+      "voices": [
+        "lt/lt_LT/ingute/medium/lt_LT-ingute-medium.onnx",
+        "lt/lt_LT/reginute1/medium/lt_LT-reginute1-medium.onnx"
+      ]
+    },
+    "lt_LT": {},
+    "lv": {
+      "voices": [
+        "lv/lv_LV/aivars/medium/lv_LV-aivars-medium.onnx"
+      ]
+    },
+    "lv_LV": {},
+    "ml": {
+      "voices": [
+        "ml/ml_IN/arjun/medium/ml_IN-arjun-medium.onnx",
+        "ml/ml_IN/google/medium/ml_IN-google-medium.onnx",
+        "ml/ml_IN/meera/medium/ml_IN-meera-medium.onnx"
+      ]
+    },
+    "ml_IN": {},
+    "mr": {
+      "voices": [
+        "mr/mr_IN/google/medium/mr_IN-google-medium.onnx"
+      ]
+    },
+    "mr_IN": {},
+    "ne": {
+      "voices": [
+        "ne/ne_NP/chitwan/medium/ne_NP-chitwan-medium.onnx",
+        "ne/ne_NP/google/medium/ne_NP-google-medium.onnx"
+      ]
+    },
+    "ne_NP": {},
+    "nl": {
+      "voices": [
+        "nl/nl_BE/flemishguy/medium/nl_BE-flemishguy-medium.onnx",
+        "nl/nl_BE/nathalie/medium/nl_BE-nathalie-medium.onnx",
+        "nl/nl_BE/rdh/medium/nl_BE-rdh-medium.onnx",
+        "nl/nl_NL/alex/medium/nl_NL-alex-medium.onnx",
+        "nl/nl_NL/mls/medium/nl_NL-mls-medium.onnx",
+        "nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx",
+        "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx"
+      ]
+    },
+    "nl_BE": {
+      "voices": [
+        "nl/nl_BE/flemishguy/medium/nl_BE-flemishguy-medium.onnx",
+        "nl/nl_BE/nathalie/medium/nl_BE-nathalie-medium.onnx",
+        "nl/nl_BE/rdh/medium/nl_BE-rdh-medium.onnx"
+      ]
+    },
+    "nl_NL": {
+      "voices": [
+        "nl/nl_NL/alex/medium/nl_NL-alex-medium.onnx",
+        "nl/nl_NL/mls/medium/nl_NL-mls-medium.onnx",
+        "nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx",
+        "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx"
+      ]
+    },
+    "no": {
+      "voices": [
+        "no/no_NO/nvcc/medium/no_NO-nvcc-medium.onnx",
+        "no/no_NO/talesyntese/medium/no_NO-talesyntese-medium.onnx"
+      ]
+    },
+    "no_NO": {},
+    "or": {
+      "voices": [
+        "or/or_IN/rasa_female/medium/or_IN-rasa_female-medium.onnx",
+        "or/or_IN/rasa_male/medium/or_IN-rasa_male-medium.onnx"
+      ]
+    },
+    "or_IN": {},
+    "pl": {
+      "voices": [
+        "pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx",
+        "pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx",
+        "pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx"
+      ]
+    },
+    "pl_PL": {},
+    "pt": {
+      "voices": [
+        "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+        "pt/pt_BR/edresson/medium/pt_BR-edresson-medium.onnx",
+        "pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx",
+        "pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx",
+        "pt/pt_PT/tugão/medium/pt_PT-tugão-medium.onnx"
+      ]
+    },
+    "pt_BR": {
+      "voices": [
+        "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+        "pt/pt_BR/edresson/medium/pt_BR-edresson-medium.onnx",
+        "pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx",
+        "pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx"
+      ]
+    },
+    "pt_PT": {
+      "voices": [
+        "pt/pt_PT/tugão/medium/pt_PT-tugão-medium.onnx"
+      ]
+    },
+    "ro": {
+      "voices": [
+        "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx"
+      ]
+    },
+    "ro_RO": {},
+    "ru": {
+      "voices": [
+        "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+        "ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+        "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
+        "ru/ru_RU/natasha/medium/ru_RU-natasha-medium.onnx",
+        "ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx"
+      ]
+    },
+    "ru_RU": {},
+    "si": {
+      "voices": [
+        "si/si_LK/google/medium/si_LK-google-medium.onnx"
+      ]
+    },
+    "si_LK": {},
+    "sk": {
+      "voices": [
+        "sk/sk_SK/lili/medium/sk_SK-lili-medium.onnx"
+      ]
+    },
+    "sk_SK": {},
+    "sl": {
+      "voices": [
+        "sl/sl_SI/artur/medium/sl_SI-artur-medium.onnx"
+      ]
+    },
+    "sl_SI": {},
+    "sq": {
+      "voices": [
+        "sq/sq_AL/edon/medium/sq_AL-edon-medium.onnx"
+      ]
+    },
+    "sq_AL": {},
+    "sr": {
+      "voices": [
+        "sr/sr_RS/serbski_institut/medium/sr_RS-serbski_institut-medium.onnx"
+      ]
+    },
+    "sr_RS": {},
+    "st": {
+      "voices": [
+        "st/st_ZA/google/medium/st_ZA-google-medium.onnx"
+      ]
+    },
+    "st_ZA": {},
+    "sv": {
+      "voices": [
+        "sv/sv_SE/alma/medium/sv_SE-alma-medium.onnx",
+        "sv/sv_SE/lisa/medium/sv_SE-lisa-medium.onnx",
+        "sv/sv_SE/nst/medium/sv_SE-nst-medium.onnx"
+      ]
+    },
+    "sv_SE": {},
+    "sw": {
+      "voices": [
+        "sw/sw_CD/lanfrica/medium/sw_CD-lanfrica-medium.onnx"
+      ]
+    },
+    "sw_CD": {},
+    "ta": {
+      "voices": [
+        "ta/ta_IN/google/medium/ta_IN-google-medium.onnx"
+      ]
+    },
+    "ta_IN": {},
+    "te": {
+      "voices": [
+        "te/te_IN/google/medium/te_IN-google-medium.onnx",
+        "te/te_IN/maya/medium/te_IN-maya-medium.onnx",
+        "te/te_IN/padmavathi/medium/te_IN-padmavathi-medium.onnx",
+        "te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx"
+      ]
+    },
+    "te_IN": {},
+    "th": {
+      "voices": [
+        "th/th_TH/tsync2/medium/th_TH-tsync2-medium.onnx"
+      ]
+    },
+    "th_TH": {},
+    "tn": {
+      "voices": [
+        "tn/tn_ZA/google/medium/tn_ZA-google-medium.onnx"
+      ]
+    },
+    "tn_ZA": {},
+    "tr": {
+      "voices": [
+        "tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx"
+      ]
+    },
+    "tr_TR": {},
+    "tt": {
+      "voices": [
+        "tt/tt_RU/issai_female/medium/tt_RU-issai_female-medium.onnx"
+      ]
+    },
+    "tt_RU": {},
+    "uk": {
+      "voices": [
+        "uk/uk_UA/lada/medium/uk_UA-lada-medium.onnx",
+        "uk/uk_UA/mykyta/high/uk_UA-mykyta-high.onnx",
+        "uk/uk_UA/oleksa/high/uk_UA-oleksa-high.onnx",
+        "uk/uk_UA/tetiana/high/uk_UA-tetiana-high.onnx",
+        "uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx"
+      ]
+    },
+    "uk_UA": {},
+    "ur": {
+      "voices": [
+        "ur/ur_PK/aegis_female/medium/ur_PK-aegis_female-medium.onnx",
+        "ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx"
+      ]
+    },
+    "ur_PK": {},
+    "vi": {
+      "voices": [
+        "vi/vi_VN/25hours_single/low/vi_VN-25hours_single-low.onnx",
+        "vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
+        "vi/vi_VN/vivos/x_low/vi_VN-vivos-x_low.onnx"
+      ]
+    },
+    "vi_VN": {},
+    "xh": {
+      "voices": [
+        "xh/xh_ZA/google/medium/xh_ZA-google-medium.onnx"
+      ]
+    },
+    "xh_ZA": {},
+    "zh": {
+      "voices": [
+        "zh/zh_CN/chaowen/medium/zh_CN-chaowen-medium.onnx",
+        "zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
+        "zh/zh_CN/xiao_ya/medium/zh_CN-xiao_ya-medium.onnx"
+      ]
+    },
+    "zh_CN": {}
   },
   "models": [
     {
