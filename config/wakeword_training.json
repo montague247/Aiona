@@ -35,14 +35,6 @@
         "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
         "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx"
       ],
-      "positive_variants": [
-        "{phrase}",
-        "{phrase}.",
-        "{phrase}!",
-        "{phrase}?",
-        "{Phrase}",
-        "{Phrase}!"
-      ],
       "negative_phrases": [
         "iona",
         "fiona",
@@ -94,14 +86,6 @@
         "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
         "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
       ],
-      "positive_variants": [
-        "{phrase}",
-        "{phrase}.",
-        "{phrase}!",
-        "{phrase}?",
-        "{Phrase}",
-        "{Phrase}!"
-      ],
       "negative_phrases": [
         "iona",
         "fiona",
@@ -145,41 +129,34 @@
   },
   "models": [
     {
-      "name": "aiona",
-      "enabled": true,
+      "name": "{phrase}",
       "languages": {
         "de": {
           "weight": 0.75
         },
-        "en": {
-          "weight": 0.25
-        }
+        "en": {}
       }
     },
     {
-      "name": "aiona_de",
-      "enabled": true,
+      "name": "{phrase}_de",
       "languages": {
         "de": {}
       }
     },
     {
-      "name": "aiona_en",
-      "enabled": true,
+      "name": "{phrase}_en",
       "languages": {
         "en": {}
       }
     },
     {
-      "name": "aiona_en-gb",
-      "enabled": true,
+      "name": "{phrase}_en-gb",
       "languages": {
         "en_GB": {}
       }
     },
     {
-      "name": "aiona_en-us",
-      "enabled": true,
+      "name": "{phrase}_en-us",
       "languages": {
         "en_US": {}
       }

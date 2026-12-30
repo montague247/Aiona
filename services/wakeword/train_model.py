@@ -124,6 +124,7 @@ class ModelTrainingSpec:
     """Fully resolved training specification for a single wake-word model."""
 
     name: str
+    enabled: bool
     phrase: str
     output: Path
     models_dir: Path
@@ -205,10 +206,14 @@ def _default_positive_variants(phrase: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for c in candidates if c))
 
 
-def _expand_phrase_templates(items: Iterable[str], phrase: str) -> tuple[str, ...]:
+def _expand_phrase_text(text: str, phrase: str) -> str:
     base = phrase.strip()
     cap = base[:1].upper() + base[1:] if base else base
-    expanded = [item.replace("{phrase}", base).replace("{Phrase}", cap) for item in items]
+    return text.replace("{phrase}", base).replace("{Phrase}", cap)
+
+
+def _expand_phrase_templates(items: Iterable[str], phrase: str) -> tuple[str, ...]:
+    expanded = [_expand_phrase_text(item, phrase) for item in items]
     return tuple(dict.fromkeys(val for val in expanded if val))
 
 
@@ -248,7 +253,7 @@ def _resolve_language_target(
     model_entry: dict[str, Any],
     model_phrase: str,
     cli_phrase: Optional[str],
-) -> LanguageTargetConfig:
+) -> tuple[LanguageTargetConfig, Optional[float]]:
     if lang_override is None:
         lang_override = {}
     if not isinstance(lang_override, dict):
@@ -287,13 +292,13 @@ def _resolve_language_target(
     if not resolved_phrase:
         raise ValueError(f"Language '{lang_code}' resolved to an empty 'phrase'.")
 
-    # Weight inheritance: languages.<base> -> languages.<code> -> model.languages.<code> -> default 1.0
-    weight = 1.0
+    # Weight inheritance: languages.<base> -> languages.<code> -> model.languages.<code> (None if omitted)
+    weight: Optional[float] = None
     for layer in [*preset_chain, lang_override]:
         if "weight" in layer and layer["weight"] is not None:
             weight = float(layer["weight"])
-    if weight <= 0:
-        raise ValueError(f"Weight for language '{lang_code}' must be > 0 (got {weight}).")
+            if weight <= 0:
+                raise ValueError(f"Weight for language '{lang_code}' must be > 0 (got {weight}).")
 
     # Voices inheritance + additive extra_voices
     voices: tuple[str, ...] = ()
@@ -366,20 +371,58 @@ def _resolve_language_target(
                 _expand_phrase_templates((str(p) for p in raw_extra_neg), resolved_phrase),
             )
 
-    return LanguageTargetConfig(
-        code=lang_code,
-        phrase=resolved_phrase,
-        weight=weight,
-        voices=voices,
-        positive_variants=positive_variants,
-        negative_phrases=negative_phrases,
+    return (
+        LanguageTargetConfig(
+            code=lang_code,
+            phrase=resolved_phrase,
+            weight=weight if weight is not None else 0.0,
+            voices=voices,
+            positive_variants=positive_variants,
+            negative_phrases=negative_phrases,
+        ),
+        weight,
     )
+
+
+def _distribute_missing_weights(
+    model_name: str,
+    resolved_langs: list[tuple[LanguageTargetConfig, Optional[float]]],
+) -> tuple[LanguageTargetConfig, ...]:
+    """Evenly distribute remaining weight (1.0 - sum(explicit)) across languages missing a weight."""
+    missing_indices = [idx for idx, (_, weight) in enumerate(resolved_langs) if weight is None]
+    if not missing_indices:
+        return tuple(cfg for cfg, _ in resolved_langs)
+
+    specified_sum = sum(weight for _, weight in resolved_langs if weight is not None)
+    remaining = 1.0 - specified_sum
+    if remaining <= 1e-9:
+        raise ValueError(
+            f"Model '{model_name}': cannot distribute remaining weight among languages without 'weight' "
+            f"because explicit weights sum to {specified_sum:.4g} (>= 1.0)."
+        )
+
+    each_weight = remaining / len(missing_indices)
+    finalized: list[LanguageTargetConfig] = []
+    for cfg, weight in resolved_langs:
+        final_weight = each_weight if weight is None else weight
+        finalized.append(
+            LanguageTargetConfig(
+                code=cfg.code,
+                phrase=cfg.phrase,
+                weight=final_weight,
+                voices=cfg.voices,
+                positive_variants=cfg.positive_variants,
+                negative_phrases=cfg.negative_phrases,
+            )
+        )
+    return tuple(finalized)
 
 
 def _build_training_specs(
     config_data: dict[str, Any],
     cli_overrides: dict[str, Any],
     selected_model_names: Optional[list[str]] = None,
+    include_disabled: bool = False,
 ) -> list[ModelTrainingSpec]:
     """Merge global settings, language presets, per-model overrides, and CLI flags."""
     global_cfg = dict(DEFAULT_GLOBALS)
@@ -400,22 +443,15 @@ def _build_training_specs(
         raise ValueError("'models' section in config must be a non-empty list.")
 
     selected_set = set(selected_model_names) if selected_model_names else None
-    all_names = {str(m.get("name", "")) for m in raw_models if isinstance(m, dict)}
-    if selected_set is not None:
-        unknown = sorted(selected_set - all_names)
-        if unknown:
-            raise ValueError(
-                f"Unknown model(s) requested: {', '.join(unknown)}. "
-                f"Available in config: {', '.join(sorted(n for n in all_names if n))}"
-            )
+    resolved_entries: list[tuple[dict[str, Any], dict[str, Any], str, str, str]] = []
+    all_names: set[str] = set()
 
-    specs: list[ModelTrainingSpec] = []
     for entry in raw_models:
         if not isinstance(entry, dict):
             raise ValueError("Each item in 'models' must be an object.")
 
-        name = str(entry.get("name", "")).strip()
-        if not name:
+        raw_name = str(entry.get("name", "")).strip()
+        if not raw_name:
             raise ValueError("Each model entry must define a non-empty 'name'.")
 
         merged = dict(global_cfg)
@@ -426,23 +462,54 @@ def _build_training_specs(
             if value is not None and key != "output":
                 merged[key] = value
 
-        if selected_set is not None:
-            if name not in selected_set:
-                continue
-        elif not bool(merged.get("enabled", True)):
-            continue
-
         raw_phrase = merged.get("phrase")
-        phrase = str(raw_phrase).strip() if raw_phrase is not None and str(raw_phrase).strip() else name
+        has_phrase = raw_phrase is not None and bool(str(raw_phrase).strip())
+        if "{phrase}" in raw_name or "{Phrase}" in raw_name:
+            if not has_phrase:
+                raise ValueError(
+                    f"Model '{raw_name}' uses a '{{phrase}}' template, so 'phrase' must be set "
+                    "in 'global', on the model, or via '--phrase'."
+                )
+            phrase = str(raw_phrase).strip()
+            name = _expand_phrase_text(raw_name, phrase).strip()
+        else:
+            name = raw_name
+            phrase = str(raw_phrase).strip() if has_phrase else name
+
+        if not name:
+            raise ValueError("Each model entry must resolve to a non-empty 'name'.")
+
+        all_names.add(name)
+        all_names.add(raw_name)
+        resolved_entries.append((entry, merged, raw_name, name, phrase))
+
+    if selected_set is not None:
+        unknown = sorted(selected_set - all_names)
+        if unknown:
+            configured = sorted({name for _, _, _, name, _ in resolved_entries})
+            raise ValueError(
+                f"Unknown model(s) requested: {', '.join(unknown)}. "
+                f"Available in config: {', '.join(configured)}"
+            )
+
+    specs: list[ModelTrainingSpec] = []
+    for entry, merged, raw_name, name, phrase in resolved_entries:
+        enabled = True if merged.get("enabled") is None else bool(merged.get("enabled"))
+
+        if selected_set is not None:
+            if name not in selected_set and raw_name not in selected_set:
+                continue
+        elif not include_disabled and not enabled:
+            continue
 
         models_dir = _resolve_repo_path(merged["models_dir"])
         voices_dir = _resolve_repo_path(merged["voices_dir"])
         training_dir = _resolve_repo_path(merged["training_dir"])
 
         if cli_overrides.get("output") is not None:
-            output_path = _resolve_repo_path(cli_overrides["output"])
+            output_path = _resolve_repo_path(_expand_phrase_text(str(cli_overrides["output"]), phrase))
         elif entry.get("output"):
-            output_path = _resolve_repo_path(entry["output"])
+            output_path = _resolve_repo_path(_expand_phrase_text(str(entry["output"]), phrase))
         else:
             output_path = models_dir / f"{name}.onnx"
 
@@ -450,7 +517,7 @@ def _build_training_specs(
         if not isinstance(model_langs_raw, dict) or not model_langs_raw:
             raise ValueError(f"Model '{name}' must define a non-empty 'languages' mapping.")
 
-        languages = tuple(
+        resolved_langs = [
             _resolve_language_target(
                 lang_code=lang_code,
                 lang_override=lang_override,
@@ -461,11 +528,13 @@ def _build_training_specs(
                 cli_phrase=cli_overrides.get("phrase"),
             )
             for lang_code, lang_override in model_langs_raw.items()
-        )
+        ]
+        languages = _distribute_missing_weights(name, resolved_langs)
 
         specs.append(
             ModelTrainingSpec(
                 name=name,
+                enabled=enabled,
                 phrase=phrase,
                 output=output_path,
                 models_dir=models_dir,
@@ -1466,19 +1535,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         config_data = _load_config_file(config_path)
 
         if args.list_models:
-            all_specs = _build_training_specs(config_data, {}, selected_model_names=[
-                str(m.get("name", "")) for m in config_data.get("models", []) if isinstance(m, dict)
-            ])
-            raw_by_name = {
-                str(m.get("name", "")): m
-                for m in config_data.get("models", [])
-                if isinstance(m, dict)
-            }
+            all_specs = _build_training_specs(config_data, cli_overrides, include_disabled=True)
             print(f"Configured models in {config_path}:")
             for spec in all_specs:
-                enabled = raw_by_name.get(spec.name, {}).get("enabled", True)
                 langs = ", ".join(f"{l.code}:{l.weight:.2f}" for l in spec.languages)
-                status = "enabled" if enabled else "disabled"
+                status = "enabled" if spec.enabled else "disabled"
                 print(f"  - {spec.name} ({status}) | phrase='{spec.phrase}' | languages=[{langs}] -> {spec.output}")
             return 0
 

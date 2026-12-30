@@ -71,11 +71,11 @@ global -> languages.<base> -> languages.<region> -> model -> model.languages.<co
    - `weight`: Optional default sampling/loss weight.
    - `extra_voices`, `extra_positive_variants`, `extra_negative_phrases`: Additive lists appended to inherited values instead of replacing them.
 3. **`models`** — List of wake-word models to train. Each entry defines:
-   - `name`: Identifier used for CLI selection (`--model <name>`) and default output filename.
-   - `enabled`: Boolean (`true` by default). Disabled entries are skipped unless explicitly selected with `--model`.
-   - `output`: Optional destination `.onnx` path. When omitted, defaults to `<models_dir>/<name>.onnx`.
+   - `name`: Identifier used for CLI selection (`--model <name>`) and default output filename; supports `{phrase}` and `{Phrase}` templates (e.g., `"{phrase}"`, `"{phrase}_de"`).
+   - `enabled`: Optional boolean (`true` by default when omitted). Disabled entries are skipped unless explicitly selected with `--model`.
+   - `output`: Optional destination `.onnx` path (supports `{phrase}`/`{Phrase}`). When omitted, defaults to `<models_dir>/<name>.onnx`.
    - `phrase`: Optional model-level wake phrase (inherits `global.phrase` if omitted, or falls back to `name`).
-   - `languages`: Mapping of language/region codes to `{ "weight": <float>, ... }` (may also be `{}` to inherit preset defaults, or override `phrase`, `positive_variants`, `voices`, `negative_phrases`, or `extra_*` per language).
+   - `languages`: Mapping of language/region codes to `{ "weight": <float>, ... }` (or `{}` to inherit defaults). If `weight` is omitted for one or more languages in a model, the remaining weight (`1.0 - sum(explicit weights)`) is evenly distributed across them (e.g., `de: 0.8` plus two languages without `weight` gives `0.1` each; omitting all weights splits `1.0` equally).
    - Any `global` key can also be overridden directly on an individual model entry.
 
 Example adding a region-specific model with a custom phrase alongside `aiona`:
