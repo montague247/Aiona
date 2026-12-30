@@ -23,8 +23,7 @@ Aiona/
 │   ├── piper_voices/            # Cached Piper TTS voices (downloaded on demand)
 │   └── training/                # Cached RIR, ESC-50 noise, and FP validation datasets (gitignored)
 ├── scripts/
-│   ├── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
-│   └── create_aiona_model.sh    # Shortcut for `./scripts/train_model.sh --model aiona`
+│   └── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── Charon/                      # Shared submodule (scripts/activate_env.sh, update_dev.sh)
 ├── BANNER                       # ASCII banner printed by Charon/scripts/activate_env.sh
@@ -53,39 +52,50 @@ To install/upgrade all runtime Python packages and system/`.NET` dependencies in
 
 ## Configuring Wake-Word Models
 
-Training is configured in [config/wakeword_training.json](config/wakeword_training.json) (JSON and YAML `.yaml`/`.yml` files are supported via `--config`). The configuration has three sections:
+Training is configured in [config/wakeword_training.json](config/wakeword_training.json) (JSON and YAML `.yaml`/`.yml` files are supported via `--config`). Settings inherit and merge in order from general to specific:
+
+```text
+global -> languages.<base> -> languages.<region> -> model -> model.languages.<code> -> CLI flags
+```
 
 1. **`global`** — Shared defaults applied to all models:
    - Directories: `models_dir` (`models/wakeword`), `voices_dir` (`models/piper_voices`), `training_dir` (`models/training`).
+   - Phrase defaults: `phrase` (`"aiona"`), `positive_variants` (supports `{phrase}` and `{Phrase}` templates; if omitted, variants are generated automatically from the resolved phrase).
    - Synthesis & augmentation: `positive_samples` (`2000`), `negative_samples` (`3000`), `augmentation_rounds` (`6`).
    - Classifier & schedule: `layer_dim` (`128`), `n_blocks` (`2`), `dropout` (`0.1`), `epochs` (`50`), `batch_size` (`128`), `lr` (`0.0003`), `max_negative_weight` (`4.0`), `target_fp_per_hour` (`0.2`), `skip_external_datasets` (`false`), `seed` (`42`).
-2. **`languages`** — Reusable language and region presets (e.g., `de`, `en`, `en_US`, `en_GB`), each defining:
+2. **`languages`** — Reusable language and region presets (e.g., `de`, `en`, `en_US`, `en_GB`). Region codes automatically inherit unset keys from their base language (e.g., `en_US` inherits `negative_phrases` and `positive_variants` from `en`):
    - `voices`: List of voice `.onnx` paths from `rhasspy/piper-voices`.
-   - `negative_phrases`: Phonetically similar words and conversational negatives for that language/region.
+   - `phrase`: Optional language/region-specific phrase spelling (overrides `global.phrase`, unless overridden by `model.phrase`, `model.languages.<code>.phrase`, or `--phrase`).
+   - `positive_variants`: Optional language/region-specific variants (supports `{phrase}` / `{Phrase}`).
+   - `negative_phrases`: Phonetically similar words and conversational negatives (also supports `{phrase}` / `{Phrase}`).
+   - `weight`: Optional default sampling/loss weight.
+   - `extra_voices`, `extra_positive_variants`, `extra_negative_phrases`: Additive lists appended to inherited values instead of replacing them.
 3. **`models`** — List of wake-word models to train. Each entry defines:
-   - `name`: Identifier used for CLI selection (`--model <name>`).
+   - `name`: Identifier used for CLI selection (`--model <name>`) and default output filename.
    - `enabled`: Boolean (`true` by default). Disabled entries are skipped unless explicitly selected with `--model`.
-   - `output`: Destination `.onnx` path (defaults to `<models_dir>/<name>.onnx`).
-   - `phrase`: Target wake phrase (used to generate default `positive_variants` if omitted).
-   - `languages`: Mapping of language/region codes to `{ "weight": <float>, ... }`, with optional per-model overrides for `positive_variants`, `voices`, or `negative_phrases`.
+   - `output`: Optional destination `.onnx` path. When omitted, defaults to `<models_dir>/<name>.onnx`.
+   - `phrase`: Optional model-level wake phrase (inherits `global.phrase` if omitted, or falls back to `name`).
+   - `languages`: Mapping of language/region codes to `{ "weight": <float>, ... }` (may also be `{}` to inherit preset defaults, or override `phrase`, `positive_variants`, `voices`, `negative_phrases`, or `extra_*` per language).
    - Any `global` key can also be overridden directly on an individual model entry.
 
-Example adding a region-specific model alongside `aiona`:
+Example adding a region-specific model with a custom phrase alongside `aiona`:
 
 ```json
 {
-  "name": "aiona-en-gb",
+  "name": "jarvis-en-gb",
   "enabled": true,
-  "output": "models/wakeword/aiona-en-gb.onnx",
-  "phrase": "aiona",
+  "phrase": "hey jarvis",
   "epochs": 40,
   "languages": {
     "en_GB": {
-      "weight": 1.0
+      "weight": 1.0,
+      "extra_negative_phrases": ["hey travis", "hey marcus"]
     }
   }
 }
 ```
+
+Because `output` is omitted above, it writes to `models/wakeword/jarvis-en-gb.onnx` and `en_GB` inherits `negative_phrases` and `positive_variants` from `en`.
 
 ---
 
@@ -96,9 +106,6 @@ Run the wrapper script to activate `.venv`, install/upgrade training dependencie
 ```bash
 # Train all enabled models in config/wakeword_training.json
 ./scripts/train_model.sh
-
-# Shortcut to train only the 'aiona' model
-./scripts/create_aiona_model.sh
 ```
 
 During training, `train_model.py`:
@@ -113,8 +120,12 @@ During training, `train_model.py`:
 # List all models defined in the config file
 .venv/bin/python services/wakeword/train_model.py --list-models
 
-# Train a specific model from a custom config
-./scripts/train_model.sh --config path/to/config.json --model aiona-en-gb
+# Train a specific model from the config (or a custom config file)
+./scripts/train_model.sh --model aiona
+./scripts/train_model.sh --config path/to/config.json --model jarvis-en-gb
+
+# Override phrase or hyperparameters from the CLI
+./scripts/train_model.sh --model aiona --phrase "aiona" --epochs 60
 
 # Fast offline smoke run without downloading MIT RIR / ESC-50 / FP datasets
 ./scripts/train_model.sh --model aiona --skip-external-datasets --positive-samples 50 --negative-samples 80 --augmentation-rounds 2 --epochs 15 --output /tmp/test_aiona.onnx

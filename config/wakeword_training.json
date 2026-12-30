@@ -3,6 +3,15 @@
     "models_dir": "models/wakeword",
     "voices_dir": "models/piper_voices",
     "training_dir": "models/training",
+    "phrase": "aiona",
+    "positive_variants": [
+      "{phrase}",
+      "{phrase}.",
+      "{phrase}!",
+      "{phrase}?",
+      "{Phrase}",
+      "{Phrase}!"
+    ],
     "positive_samples": 2000,
     "negative_samples": 3000,
     "augmentation_rounds": 6,
@@ -25,6 +34,14 @@
         "de/de_DE/karlsson/low/de_DE-karlsson-low.onnx",
         "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
         "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx"
+      ],
+      "positive_variants": [
+        "{phrase}",
+        "{phrase}.",
+        "{phrase}!",
+        "{phrase}?",
+        "{Phrase}",
+        "{Phrase}!"
       ],
       "negative_phrases": [
         "iona",
@@ -77,6 +94,14 @@
         "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
         "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
       ],
+      "positive_variants": [
+        "{phrase}",
+        "{phrase}.",
+        "{phrase}!",
+        "{phrase}?",
+        "{Phrase}",
+        "{Phrase}!"
+      ],
       "negative_phrases": [
         "iona",
         "fiona",
@@ -110,37 +135,11 @@
         "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
         "en/en_US/amy/medium/en_US-amy-medium.onnx",
         "en/en_US/ryan/medium/en_US-ryan-medium.onnx"
-      ],
-      "negative_phrases": [
-        "iona",
-        "fiona",
-        "winona",
-        "savannah",
-        "daytona",
-        "arizona",
-        "persona",
-        "i own a",
-        "eye on a",
-        "i don't know",
-        "hello there",
-        "good morning",
-        "what time is it"
       ]
     },
     "en_GB": {
       "voices": [
         "en/en_GB/alba/medium/en_GB-alba-medium.onnx"
-      ],
-      "negative_phrases": [
-        "iona",
-        "fiona",
-        "persona",
-        "verona",
-        "corona",
-        "i own a",
-        "hello there",
-        "good morning",
-        "what time is it"
       ]
     }
   },
@@ -148,30 +147,12 @@
     {
       "name": "aiona",
       "enabled": true,
-      "output": "models/wakeword/aiona.onnx",
-      "phrase": "aiona",
       "languages": {
         "de": {
-          "weight": 0.75,
-          "positive_variants": [
-            "aiona",
-            "aiona.",
-            "aiona!",
-            "aiona?",
-            "Aiona",
-            "Aiona!"
-          ]
+          "weight": 0.75
         },
         "en": {
-          "weight": 0.25,
-          "positive_variants": [
-            "aiona",
-            "aiona.",
-            "aiona!",
-            "aiona?",
-            "Aiona",
-            "Aiona!"
-          ]
+          "weight": 0.25
         }
       }
     }

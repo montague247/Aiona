@@ -66,6 +66,9 @@ GLOBAL_SETTING_KEYS = {
     "models_dir",
     "voices_dir",
     "training_dir",
+    "phrase",
+    "positive_variants",
+    "enabled",
     "positive_samples",
     "negative_samples",
     "augmentation_rounds",
@@ -85,6 +88,9 @@ DEFAULT_GLOBALS: dict[str, Any] = {
     "models_dir": "models/wakeword",
     "voices_dir": "models/piper_voices",
     "training_dir": "models/training",
+    "phrase": None,
+    "positive_variants": None,
+    "enabled": True,
     "positive_samples": 2000,
     "negative_samples": 3000,
     "augmentation_rounds": 6,
@@ -106,6 +112,7 @@ class LanguageTargetConfig:
     """Resolved language/region configuration for one model training target."""
 
     code: str
+    phrase: str
     weight: float
     voices: tuple[str, ...]
     positive_variants: tuple[str, ...]
@@ -198,6 +205,26 @@ def _default_positive_variants(phrase: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for c in candidates if c))
 
 
+def _expand_phrase_templates(items: Iterable[str], phrase: str) -> tuple[str, ...]:
+    base = phrase.strip()
+    cap = base[:1].upper() + base[1:] if base else base
+    expanded = [item.replace("{phrase}", base).replace("{Phrase}", cap) for item in items]
+    return tuple(dict.fromkeys(val for val in expanded if val))
+
+
+def _dedupe_extend(base: tuple[str, ...], extra: Iterable[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys([*base, *extra]))
+
+
+def _base_language_code(lang_code: str) -> Optional[str]:
+    for sep in ("_", "-"):
+        if sep in lang_code:
+            prefix = lang_code.split(sep, 1)[0]
+            if prefix and prefix != lang_code:
+                return prefix
+    return None
+
+
 def _load_config_file(config_path: Path) -> dict[str, Any]:
     if not config_path.is_file():
         raise FileNotFoundError(f"Training configuration file not found: {config_path}")
@@ -215,44 +242,133 @@ def _load_config_file(config_path: Path) -> dict[str, Any]:
 
 def _resolve_language_target(
     lang_code: str,
-    lang_override: dict[str, Any],
+    lang_override: Any,
     base_languages: dict[str, Any],
-    default_phrase: str,
+    global_cfg: dict[str, Any],
+    model_entry: dict[str, Any],
+    model_phrase: str,
+    cli_phrase: Optional[str],
 ) -> LanguageTargetConfig:
-    base_entry = base_languages.get(lang_code, {})
-    if base_entry is None:
-        base_entry = {}
-    if not isinstance(base_entry, dict):
-        raise ValueError(f"Language definition '{lang_code}' must be an object.")
+    if lang_override is None:
+        lang_override = {}
     if not isinstance(lang_override, dict):
         raise ValueError(f"Model language override for '{lang_code}' must be an object.")
 
-    weight = float(lang_override.get("weight", base_entry.get("weight", 1.0)))
+    base_code = _base_language_code(lang_code)
+    preset_chain: list[dict[str, Any]] = []
+    if base_code and base_code in base_languages:
+        parent_entry = base_languages[base_code]
+        if parent_entry is not None:
+            if not isinstance(parent_entry, dict):
+                raise ValueError(f"Language definition '{base_code}' must be an object.")
+            preset_chain.append(parent_entry)
+
+    direct_entry = base_languages.get(lang_code, {})
+    if direct_entry is not None:
+        if not isinstance(direct_entry, dict):
+            raise ValueError(f"Language definition '{lang_code}' must be an object.")
+        preset_chain.append(direct_entry)
+
+    # Phrase inheritance: global -> languages.<base> -> languages.<code> -> model -> model.languages.<code> -> CLI
+    resolved_phrase = model_phrase
+    phrase_source_level = 3 if model_entry.get("phrase") else 0
+    for idx, layer in enumerate(preset_chain, start=1):
+        if layer.get("phrase"):
+            if not model_entry.get("phrase"):
+                resolved_phrase = str(layer["phrase"]).strip()
+                phrase_source_level = idx
+    if lang_override.get("phrase"):
+        resolved_phrase = str(lang_override["phrase"]).strip()
+        phrase_source_level = 4
+    if cli_phrase is not None:
+        resolved_phrase = str(cli_phrase).strip()
+        phrase_source_level = 5
+
+    if not resolved_phrase:
+        raise ValueError(f"Language '{lang_code}' resolved to an empty 'phrase'.")
+
+    # Weight inheritance: languages.<base> -> languages.<code> -> model.languages.<code> -> default 1.0
+    weight = 1.0
+    for layer in [*preset_chain, lang_override]:
+        if "weight" in layer and layer["weight"] is not None:
+            weight = float(layer["weight"])
     if weight <= 0:
         raise ValueError(f"Weight for language '{lang_code}' must be > 0 (got {weight}).")
 
-    voices_raw = lang_override.get("voices", base_entry.get("voices", []))
-    if not isinstance(voices_raw, list) or not voices_raw:
+    # Voices inheritance + additive extra_voices
+    voices: tuple[str, ...] = ()
+    for layer in [*preset_chain, lang_override]:
+        if "voices" in layer and layer["voices"] is not None:
+            raw_voices = layer["voices"]
+            if not isinstance(raw_voices, list):
+                raise ValueError(f"Language '{lang_code}' voices must be a list.")
+            voices = tuple(dict.fromkeys(str(v) for v in raw_voices))
+        if "extra_voices" in layer and layer["extra_voices"] is not None:
+            raw_extra = layer["extra_voices"]
+            if not isinstance(raw_extra, list):
+                raise ValueError(f"Language '{lang_code}' extra_voices must be a list.")
+            voices = _dedupe_extend(voices, (str(v) for v in raw_extra))
+    if not voices:
         raise ValueError(
             f"Language '{lang_code}' must define a non-empty 'voices' list (either globally or per model)."
         )
-    voices = tuple(str(v) for v in voices_raw)
 
-    variants_raw = lang_override.get("positive_variants", base_entry.get("positive_variants"))
+    # Positive variants inheritance (global -> languages -> model -> model.languages) + extra_positive_variants
+    variant_layers: list[tuple[int, dict[str, Any]]] = [(0, global_cfg)]
+    for idx, layer in enumerate(preset_chain, start=1):
+        variant_layers.append((idx, layer))
+    variant_layers.append((3, model_entry))
+    variant_layers.append((4, lang_override))
+
+    variants_raw: Optional[list[str]] = None
+    variants_level = -1
+    for level, layer in variant_layers:
+        if "positive_variants" in layer and layer["positive_variants"] is not None:
+            raw_val = layer["positive_variants"]
+            if not isinstance(raw_val, list) or not raw_val:
+                raise ValueError(f"Language '{lang_code}' positive_variants must be a non-empty list.")
+            variants_raw = [str(v) for v in raw_val]
+            variants_level = level
+
     if variants_raw is None:
-        positive_variants = _default_positive_variants(default_phrase)
+        positive_variants = _default_positive_variants(resolved_phrase)
     else:
-        if not isinstance(variants_raw, list) or not variants_raw:
-            raise ValueError(f"Language '{lang_code}' positive_variants must be a non-empty list.")
-        positive_variants = tuple(str(v) for v in variants_raw)
+        has_template = any("{phrase}" in v or "{Phrase}" in v for v in variants_raw)
+        if not has_template and phrase_source_level > variants_level:
+            positive_variants = _default_positive_variants(resolved_phrase)
+        else:
+            positive_variants = _expand_phrase_templates(variants_raw, resolved_phrase)
 
-    neg_raw = lang_override.get("negative_phrases", base_entry.get("negative_phrases", []))
-    if not isinstance(neg_raw, list):
-        raise ValueError(f"Language '{lang_code}' negative_phrases must be a list.")
-    negative_phrases = tuple(str(p) for p in neg_raw)
+    for _, layer in variant_layers:
+        if "extra_positive_variants" in layer and layer["extra_positive_variants"] is not None:
+            raw_extra = layer["extra_positive_variants"]
+            if not isinstance(raw_extra, list):
+                raise ValueError(f"Language '{lang_code}' extra_positive_variants must be a list.")
+            positive_variants = _dedupe_extend(
+                positive_variants,
+                _expand_phrase_templates((str(v) for v in raw_extra), resolved_phrase),
+            )
+
+    # Negative phrases inheritance + additive extra_negative_phrases
+    negative_phrases: tuple[str, ...] = ()
+    for layer in [global_cfg, *preset_chain, model_entry, lang_override]:
+        if "negative_phrases" in layer and layer["negative_phrases"] is not None:
+            raw_neg = layer["negative_phrases"]
+            if not isinstance(raw_neg, list):
+                raise ValueError(f"Language '{lang_code}' negative_phrases must be a list.")
+            negative_phrases = _expand_phrase_templates((str(p) for p in raw_neg), resolved_phrase)
+        if "extra_negative_phrases" in layer and layer["extra_negative_phrases"] is not None:
+            raw_extra_neg = layer["extra_negative_phrases"]
+            if not isinstance(raw_extra_neg, list):
+                raise ValueError(f"Language '{lang_code}' extra_negative_phrases must be a list.")
+            negative_phrases = _dedupe_extend(
+                negative_phrases,
+                _expand_phrase_templates((str(p) for p in raw_extra_neg), resolved_phrase),
+            )
 
     return LanguageTargetConfig(
         code=lang_code,
+        phrase=resolved_phrase,
         weight=weight,
         voices=voices,
         positive_variants=positive_variants,
@@ -302,12 +418,6 @@ def _build_training_specs(
         if not name:
             raise ValueError("Each model entry must define a non-empty 'name'.")
 
-        if selected_set is not None:
-            if name not in selected_set:
-                continue
-        elif not entry.get("enabled", True):
-            continue
-
         merged = dict(global_cfg)
         for key in GLOBAL_SETTING_KEYS:
             if key in entry and entry[key] is not None:
@@ -316,9 +426,14 @@ def _build_training_specs(
             if value is not None and key != "output":
                 merged[key] = value
 
-        phrase = str(entry.get("phrase", name)).strip()
-        if not phrase:
-            raise ValueError(f"Model '{name}' must define a non-empty 'phrase'.")
+        if selected_set is not None:
+            if name not in selected_set:
+                continue
+        elif not bool(merged.get("enabled", True)):
+            continue
+
+        raw_phrase = merged.get("phrase")
+        phrase = str(raw_phrase).strip() if raw_phrase is not None and str(raw_phrase).strip() else name
 
         models_dir = _resolve_repo_path(merged["models_dir"])
         voices_dir = _resolve_repo_path(merged["voices_dir"])
@@ -336,7 +451,15 @@ def _build_training_specs(
             raise ValueError(f"Model '{name}' must define a non-empty 'languages' mapping.")
 
         languages = tuple(
-            _resolve_language_target(lang_code, lang_override, base_languages, phrase)
+            _resolve_language_target(
+                lang_code=lang_code,
+                lang_override=lang_override,
+                base_languages=base_languages,
+                global_cfg=global_cfg,
+                model_entry=entry,
+                model_phrase=phrase,
+                cli_phrase=cli_overrides.get("phrase"),
+            )
             for lang_code, lang_override in model_langs_raw.items()
         )
 
@@ -1290,6 +1413,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="List all models defined in the config file and exit.",
     )
+    parser.add_argument("--phrase", type=str, default=None, help="Override wake-word phrase")
     parser.add_argument("--output", type=Path, default=None, help="Override output ONNX path (single model only)")
     parser.add_argument("--models-dir", type=Path, default=None, help="Override shared openWakeWord models directory")
     parser.add_argument("--voices-dir", type=Path, default=None, help="Override Piper voices cache directory")
@@ -1318,6 +1442,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = _parse_args(argv)
 
     cli_overrides: dict[str, Any] = {
+        "phrase": args.phrase,
         "output": args.output,
         "models_dir": args.models_dir,
         "voices_dir": args.voices_dir,
