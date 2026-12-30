@@ -61,9 +61,87 @@ from wakeword.test_model import (
 )
 
 _EMPTY_TRANSCRIPT_RE = re.compile(r"^[\s\[\]().,!?*_~-]*$|^\[(?:blank_audio|music|silence|applause)\]$", re.IGNORECASE)
+_GREETING_PREFIX = r"(?:(?:hey|hi|ok|okay|hallo|hello|yo)[\s,.:!?-]*)?"
+_AIONA_PHONETIC_ALIASES = (
+    "aiona",
+    "ayona",
+    "ayuna",
+    "eiona",
+    "ajona",
+    "iona",
+    "ayonna",
+    "aionah",
+    "aionas",
+    "ai ona",
+)
 MAX_SEGMENT_SECONDS = 20.0
 REGISTRATION_TRAILING_SILENCE_SECONDS = 0.75
 CORONA_BAND_COUNT = 24
+POST_WAKEWORD_GUARD_SECONDS = 0.20
+
+
+def build_wakeword_aliases(model_name: str, display_name: str) -> list[str]:
+    """Return lowercase wakeword phrases/aliases that must never be forwarded to Ollama."""
+    candidates: list[str] = []
+    raw_stem = Path(model_name).stem.lower().replace("_", " ").replace("-", " ").strip()
+    disp = display_name.lower().replace("_", " ").replace("-", " ").strip()
+    for term in (disp, raw_stem):
+        if not term:
+            continue
+        candidates.append(term)
+        # Strip trailing locale/version tags such as 'aiona de', 'aiona en gb', 'hey jarvis v0.1'
+        base = re.sub(r"\s+(?:de|en|en\s+gb|en\s+us|v\d+(?:\.\d+)?)$", "", term).strip()
+        if base:
+            candidates.append(base)
+
+    if any("aiona" in c for c in candidates):
+        candidates.extend(_AIONA_PHONETIC_ALIASES)
+
+    unique = sorted({re.sub(r"\s+", " ", c).strip() for c in candidates if c}, key=len, reverse=True)
+    return unique
+
+
+def strip_wakeword_from_text(text: str, aliases: list[str]) -> tuple[str, bool]:
+    """Strip standalone or embedded wakeword occurrences from a transcript.
+
+    Returns (cleaned_text, wakeword_found). If only the wakeword (with optional greeting
+    such as 'Hey Aiona') was spoken, cleaned_text is ''.
+    """
+    if not text or not aliases:
+        return text.strip(), False
+
+    alias_group = "|".join(re.escape(alias) for alias in aliases)
+    leading_re = re.compile(
+        rf"^\s*{_GREETING_PREFIX}(?:{alias_group})(?=[\s,.:;!?-]|$)\s*[,.:;!?-]*\s*",
+        re.IGNORECASE,
+    )
+    standalone_re = re.compile(
+        rf"(?:^|(?<=[\s,.:;!?-])){_GREETING_PREFIX}(?:{alias_group})(?=[\s,.:;!?-]|$)",
+        re.IGNORECASE,
+    )
+
+    cleaned = text.strip()
+    found = False
+
+    while True:
+        updated = leading_re.sub("", cleaned, count=1).strip()
+        if updated == cleaned:
+            break
+        found = True
+        cleaned = updated
+
+    if cleaned:
+        after_standalone, count = standalone_re.subn(" ", cleaned)
+        if count > 0:
+            found = True
+            cleaned = after_standalone
+
+    cleaned = re.sub(r"[,;:\s]+([.!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\s+([,;:])", r"\1", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.;:-\t\r\n")
+    if re.fullmatch(r"[,.:;!?-]+", cleaned):
+        cleaned = ""
+    return cleaned, found
 
 
 @dataclass
@@ -132,6 +210,8 @@ class AionaUiEngine:
             language_candidates=config.stt.language_candidates,
             num_threads=config.stt.num_threads,
         )
+        self._stt_started = False
+        self._ignore_stt_until = 0.0
         self._ollama = OllamaClient(
             base_url=config.ollama.base_url,
             timeout_seconds=config.ollama.timeout_seconds,
@@ -174,10 +254,11 @@ class AionaUiEngine:
         if self._mode == "standby":
             self.add_log(
                 "wakeword",
-                f"Standby active — waiting for wake word '{self._wakeword_display}'.",
+                f"Standby active — waiting for wake word '{self._wakeword_display}' (STT paused until wake).",
             )
         else:
             self.add_log("system", "Started directly in active listening mode.")
+            self._ensure_stt_started()
 
         self._turn_thread = threading.Thread(target=self._turn_worker_loop, daemon=True, name="turn-worker")
         self._turn_thread.start()
@@ -185,13 +266,35 @@ class AionaUiEngine:
         self._timer_thread = threading.Thread(target=self._heartbeat_loop, daemon=True, name="ui-heartbeat")
         self._timer_thread.start()
 
-        threading.Thread(target=self._preload_stt, daemon=True, name="stt-preload").start()
-
         if self.enable_mic:
             self._audio_thread = threading.Thread(target=self._audio_loop, daemon=True, name="audio-loop")
             self._audio_thread.start()
         else:
             self.add_log("system", "Microphone disabled (--no-mic); manual text, TTS, and API controls ready.")
+
+    def _ensure_stt_started(self) -> None:
+        """Start loading the Whisper STT recognizer only once active mode begins."""
+        with self._lock:
+            if self._stt_started:
+                return
+            self._stt_started = True
+        threading.Thread(target=self._preload_stt, daemon=True, name="stt-preload").start()
+
+    def _drain_pending_audio_turns(self) -> None:
+        """Discard queued microphone STT turns that should not run once returning to standby."""
+        kept: list[_AudioTurn] = []
+        while True:
+            try:
+                item = self._turn_queue.get_nowait()
+            except queue.Empty:
+                break
+            if item.audio is None:
+                kept.append(item)
+        for item in kept:
+            try:
+                self._turn_queue.put_nowait(item)
+            except queue.Full:
+                break
 
     def _preload_stt(self) -> None:
         try:
@@ -469,15 +572,22 @@ class AionaUiEngine:
             self._mode = normalized
             if normalized == "active":
                 self._activity_phase = "listening"
+                if "wake word" in reason:
+                    self._ignore_stt_until = time.monotonic() + POST_WAKEWORD_GUARD_SECONDS
                 self.touch_activity()
                 self.add_log("system", f"Entered active mode ({reason}).", level="success")
+                start_stt = True
             else:
                 self._activity_phase = "idle"
                 self._current_speaker = None
                 self._last_live_speaker = None
+                self._drain_pending_audio_turns()
                 if self._wakeword_model is not None:
                     self._wakeword_model.reset()
                 self.add_log("system", f"Entered standby mode ({reason}).")
+                start_stt = False
+        if start_stt:
+            self._ensure_stt_started()
         self._notify_subscribers()
         return self.get_state()
 
@@ -521,15 +631,19 @@ class AionaUiEngine:
         if not prompt:
             raise ValueError("Prompt text cannot be empty.")
 
+        woke_from_standby = False
         with self._lock:
             if self._mode == "standby":
                 self._mode = "active"
                 self._activity_phase = "listening"
+                woke_from_standby = True
                 self.add_log("system", "Woke up via manual text prompt.")
             self.touch_activity()
             speaker_name = speaker or (
                 self._current_speaker["name"] if self._current_speaker else "User"
             )
+        if woke_from_standby:
+            self._ensure_stt_started()
 
         self._turn_queue.put(_AudioTurn(audio=None, text=prompt, speaker=speaker_name))
         self._notify_subscribers()
@@ -872,6 +986,8 @@ class AionaUiEngine:
 
         if turn.audio is not None:
             with self._lock:
+                if self._mode != "active":
+                    return
                 self._activity_phase = "transcribing"
             self._notify_subscribers()
             stt_result = self._stt.transcribe(turn.audio)
@@ -887,6 +1003,25 @@ class AionaUiEngine:
                         self._activity_phase = "listening"
                 self._notify_subscribers()
                 return
+
+        aliases = build_wakeword_aliases(self._wakeword_name, self._wakeword_display)
+        cleaned_text, had_wakeword = strip_wakeword_from_text(user_text, aliases)
+        if had_wakeword:
+            if not cleaned_text:
+                self.add_log(
+                    "wakeword",
+                    f"Filtered wakeword-only input ('{user_text}') — not forwarded to Ollama.",
+                )
+                with self._lock:
+                    if self._mode == "active":
+                        self._activity_phase = "listening"
+                self._notify_subscribers()
+                return
+            self.add_log(
+                "wakeword",
+                f"Stripped wakeword from input -> '{cleaned_text}'.",
+            )
+            user_text = cleaned_text
 
         speaker_label = turn.speaker or "User"
         self.touch_activity()
@@ -1099,11 +1234,15 @@ class AionaUiEngine:
                                 break
                         continue
 
-                    # Active listening mode
+                    # Active listening mode (skip post-wakeword residual tail frames briefly)
                     if not was_active:
                         vad.reset()
                         last_live_eval = 0.0
                         was_active = True
+
+                    if now < self._ignore_stt_until:
+                        vad.reset()
+                        continue
 
                     vad.accept_waveform(chunk)
 
