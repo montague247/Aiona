@@ -22,8 +22,8 @@ Aiona/
 │       ├── __init__.py
 │       ├── __main__.py          # Entry point for `python -m speaker`
 │       ├── common.py            # Speaker ONNX models, Silero VAD, and profile store
-│       ├── register_speaker.py  # Guided voice enrollment & profile management CLI
-│       └── identify_speaker.py  # Continuous microphone / WAV speaker identifier
+│       ├── register.py          # Guided voice enrollment & profile management CLI
+│       └── identify.py          # Continuous microphone / WAV speaker identifier
 ├── models/
 │   ├── wakeword/                # Pre-trained & custom .onnx wake-word models (e.g. aiona.onnx)
 │   ├── speaker/                 # Downloaded speaker ONNX models, profiles.json & clips (gitignored)
@@ -31,8 +31,8 @@ Aiona/
 │   └── training/                # Cached RIR, ESC-50 noise, and FP validation datasets (gitignored)
 ├── scripts/
 │   ├── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
-│   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register_speaker.py
-│   └── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify_speaker.py
+│   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register.py
+│   └── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
 ├── Charon/                      # Shared submodule (scripts/activate_env.sh, update_dev.sh)

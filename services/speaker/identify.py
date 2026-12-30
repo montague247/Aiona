@@ -511,7 +511,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if manager.num_speakers == 0:
             print(
                 f"No usable speaker embeddings available for model '{model_id}'. "
-                "Re-register speakers or run register_speaker.py --recompute.",
+                "Re-register speakers or run register.py --recompute.",
                 file=sys.stderr,
             )
             return 1

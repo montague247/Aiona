@@ -53,4 +53,4 @@ then
 fi
 
 PYTHONPATH="$repo_root/services${PYTHONPATH:+:$PYTHONPATH}" \
-    python "$repo_root/services/speaker/register_speaker.py" "$@"
+    python "$repo_root/services/speaker/register.py" "$@"

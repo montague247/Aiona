@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import sys
 
-from speaker.identify_speaker import main as identify_main
-from speaker.register_speaker import main as register_main
+from speaker.identify import main as identify_main
+from speaker.register import main as register_main
 
 
 def main(argv: list[str] | None = None) -> int:
