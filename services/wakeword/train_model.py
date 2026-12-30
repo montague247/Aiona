@@ -108,6 +108,84 @@ DEFAULT_GLOBALS: dict[str, Any] = {
     "seed": 42,
 }
 
+# Language-specific default negative phrases (conversational phrases + similar-sounding words)
+DEFAULT_NEGATIVE_PHRASES: dict[str, tuple[str, ...]] = {
+    "af": ("fiona", "ilona", "mona", "anna", "goeiemôre", "hoe gaan dit", "baie dankie", "ek weet nie", "totsiens", "wat is die tyd"),
+    "ar": ("أيمن", "ليلى", "أهلا", "صباح الخير", "مساء الخير", "كيف حالك", "شكرا جزيلا", "لا أعرف", "مع السلامة", "ما الوقت الآن"),
+    "as": ("অন্য", "মোনা", "নমস্কাৰ", "সুপ্ৰভাত", "কেনে আছে", "ধন্যবাদ", "মই নাজানো", "সময় কিমান", "ভাল লাগিল", "আহোঁ"),
+    "bg": ("иона", "фиона", "мона", "анна", "добро утро", "как си", "благодаря много", "не знам", "довиждане", "колко е часът"),
+    "bn": ("অয়ন", "মোনা", "আন্না", "সুপ্রভাত", "কেমন আছেন", "ধন্যবাদ", "আমি জানি না", "সময় কত", "ভালো আছি", "বিদায়"),
+    "ca": ("fiona", "leona", "ramona", "anna", "bon dia", "com estàs", "moltes gràcies", "no ho sé", "fins després", "quina hora és"),
+    "cs": ("fiona", "leona", "mona", "anna", "dobré ráno", "jak se máš", "děkuji moc", "nevím", "na shledanou", "kolik je hodin"),
+    "cy": ("fiona", "leona", "anna", "bore da", "sut wyt ti", "diolch yn fawr", "dwi ddim yn gwybod", "hwyl fawr", "faint o'r gloch yw hi", "nos da"),
+    "da": ("fiona", "leona", "mona", "anna", "godmorgen", "hvordan har du det", "mange tak", "jeg ved det ikke", "farvel", "hvad er klokken"),
+    "de": (
+        "iona", "fiona", "jona", "leona", "mona", "ramona", "simona", "ilona", "alona", "arona", "verona", "corona",
+        "persona", "aorta", "aioli", "majoran", "anna", "johanna", "helena", "elena", "einmal", "einer", "eine",
+        "einen", "keine ahnung", "guten morgen", "guten abend", "wie spät ist es", "danke schön", "ja genau",
+        "ich weiß nicht", "was gibt es neues", "kannst du mir helfen", "schalte das licht ein", "wie wird das wetter",
+        "ich bin zu hause", "auf wiedersehen", "hallo anna", "hey johanna", "was machst du heute", "es ist alles gut",
+    ),
+    "el": ("ιόνα", "φιόνα", "μόνα", "άννα", "καλημέρα", "τι κάνεις", "ευχαριστώ πολύ", "δεν ξέρω", "αντίο", "τι ώρα είναι"),
+    "en": (
+        "iona", "fiona", "winona", "savannah", "daytona", "arizona", "persona", "verona", "corona", "aorta", "aioli",
+        "i own a", "eye on a", "i don't know", "hello there", "good morning", "thank you very much", "what time is it",
+        "never mind", "turn on the lights", "how is the weather", "see you later", "are you listening", "hi anna", "hey hannah",
+    ),
+    "es": ("fiona", "leona", "ramona", "persona", "corona", "buenos días", "cómo estás", "muchas gracias", "no lo sé", "hasta luego", "qué hora es"),
+    "et": ("fiona", "leona", "mona", "anna", "tere hommikust", "kuidas läheb", "tänan väga", "ma ei tea", "head aega", "mis kell on"),
+    "eu": ("fiona", "leona", "anna", "egun on", "zer moduz", "eskerrik asko", "ez dakit", "agur", "zer ordu da", "gabon"),
+    "fa": ("آوا", "مونا", "آنا", "سلام", "صبح بخیر", "حال شما چطور است", "ممنون", "نمی‌دانم", "خداحافظ", "ساعت چند است"),
+    "fi": ("fiona", "leona", "mona", "anna", "hyvää huomenta", "mitä kuuluu", "kiitos paljon", "en tiedä", "näkemiin", "paljonko kello on"),
+    "fr": ("fiona", "léona", "mona", "ramona", "persona", "bonjour", "comment ça va", "merci beaucoup", "je ne sais pas", "au revoir", "quelle heure est-il"),
+    "gu": ("અયન", "મોના", "સુપ્રભાત", "કેમ છો", "આભાર", "મને ખબર નથી", "સમય શું થયો", "નમસ્તે", "સારું છે", "આવજો"),
+    "he": ("יואב", "אילנה", "רונה", "בוקר טוב", "מה שלומך", "תודה רבה", "אני לא יודע", "להתראות", "מה השעה", "לילה טוב"),
+    "hi": ("अयान", "मोना", "अन्ना", "नमस्ते", "सुप्रभात", "आप कैसे हैं", "धन्यवाद", "मुझे नहीं पता", "अलविदा", "समय क्या हुआ है"),
+    "hu": ("fiona", "leona", "mona", "anna", "jó reggelt", "hogy vagy", "köszönöm szépen", "nem tudom", "viszontlátásra", "hány óra van"),
+    "hy": ("աննա", "մոնա", "բարև ձեզ", "բարի լույս", "ինչպես եք", "շնորհակալություն", "չգիտեմ", "ցտեսություն", "ժամը քանիսն է", "ամեն ինչ լավ է"),
+    "id": ("fiona", "leona", "mona", "anna", "selamat pagi", "apa kabar", "terima kasih", "saya tidak tahu", "sampai jumpa", "jam berapa sekarang"),
+    "is": ("fíóna", "jóna", "móna", "anna", "góðan daginn", "hvernig hefur þú það", "takk kærlega", "ég veit það ekki", "bless", "hvað er klukkan"),
+    "it": ("fiona", "leona", "ramona", "persona", "verona", "buongiorno", "come stai", "grazie mille", "non lo so", "arrivederci", "che ore sono"),
+    "ja": ("あおい", "あやの", "りおな", "おはよう", "こんにちは", "元気ですか", "ありがとう", "わかりません", "さようなら", "今何時ですか"),
+    "ka": ("ანა", "მონა", "ნინო", "გამარჯობა", "დილა მშვიდობისა", "როგორ ხარ", "მადლობა", "არ ვიცი", "ნახვამდის", "რომელი საათია"),
+    "kk": ("айна", "дана", "сәлеметсіз бе", "қайырлы таң", "қалыңыз қалай", "рахмет", "мен білмеймін", "сау болыңыз", "сағат неше болды", "бәрі жақсы"),
+    "kn": ("ಅಯನ್", "ಮೋನಾ", "ನಮಸ್ಕಾರ", "ಶುಭೋದಯ", "ಹೇಗಿದ್ದೀರಿ", "ಧನ್ಯವಾದಗಳು", "ನನಗೆ ಗೊತ್ತಿಲ್ಲ", "ಸಮಯ ಎಷ್ಟು", "ಹೋಗಿ ಬರುತ್ತೇನೆ", "ಒಳ್ಳೆಯದು"),
+    "ko": ("아영", "유나", "수아", "안녕하세요", "좋은 아침입니다", "어떻게 지내세요", "감사합니다", "잘 모르겠어요", "안녕히 계세요", "지금 몇 시예요"),
+    "ku": ("arîn", "lîna", "mona", "rojbaş", "tu çawa yî", "spas dikim", "ez nizanim", "bi xatirê te", "saet çend e", "her tişt baş e"),
+    "lb": ("fiona", "leona", "mona", "anna", "gudde moien", "wéi geet et", "villmools merci", "ech weess net", "äddi", "wéi vill auer ass et"),
+    "lt": ("fiona", "leona", "mona", "ona", "labas rytas", "kaip sekasi", "labai ačiū", "nežinau", "iki pasimatymo", "kiek dabar valandų"),
+    "lv": ("fiona", "leona", "mona", "anna", "labrīt", "kā jums klājas", "liels paldies", "es nezinu", "uz redzēšanos", "cik ir pulkstenis"),
+    "ml": ("അയൻ", "മോന", "നമസ്കാരം", "സുപ്രഭാതം", "സുഖമാണോ", "നന്ദി", "എനിക്കറിയില്ല", "സമയം എത്രയായി", "വിട", "എല്ലാം നന്നായിരിക്കുന്നു"),
+    "mr": ("अयान", "मोना", "नमस्कार", "सुप्रभात", "कसे आहात", "धन्यवाद", "मला माहित नाही", "किती वाजले", "पुन्हा भेटू", "सगळं ठीक आहे"),
+    "ne": ("अयान", "मोना", "नमस्ते", "शुभ प्रभात", "कस्तो छ", "धन्यवाद", "मलाई थाहा छैन", "कति बज्यो", "फेरि भेटौँला", "सबै ठीक छ"),
+    "nl": ("fiona", "leona", "mona", "anna", "goedemorgen", "hoe gaat het", "dank je wel", "ik weet het niet", "tot ziens", "hoe laat is het"),
+    "no": ("fiona", "leona", "mona", "anna", "god morgen", "hvordan går det", "tusen takk", "jeg vet ikke", "ha det bra", "hva er klokka"),
+    "or": ("ଅୟନ", "ମୋନା", "ନମସ୍କାର", "ସୁପ୍ରଭାତ", "କେମିତି ଅଛନ୍ତି", "ଧନ୍ୟବାଦ", "ମୁଁ ଜାଣେ ନାହିଁ", "ସମୟ କେତେ", "ବିଦାୟ", "ସବୁ ଭଲ ଅଛି"),
+    "pl": ("fiona", "leona", "mona", "anna", "dzień dobry", "jak się masz", "dziękuję bardzo", "nie wiem", "do widzenia", "która jest godzina"),
+    "pt": ("fiona", "leona", "ramona", "persona", "bom dia", "como você está", "muito obrigado", "eu não sei", "até logo", "que horas são"),
+    "ro": ("fiona", "leona", "mona", "ana", "bună dimineața", "ce mai faci", "mulțumesc mult", "nu știu", "la revedere", "cât este ceasul"),
+    "ru": ("фиона", "леона", "мона", "анна", "доброе утро", "как дела", "большое спасибо", "я не знаю", "до свидания", "который час"),
+    "si": ("අයන්", "මෝනා", "ආයුබෝවන්", "සුභ උදෑසනක්", "කොහොමද", "බොහොම ස්තූතියි", "මම දන්නේ නැහැ", "වේලාව කීයද", "ගිහින් එන්නම්", "හොඳයි"),
+    "sk": ("fiona", "leona", "mona", "anna", "dobré ráno", "ako sa máš", "ďakujem veľmi pekne", "neviem", "dovidenia", "koľko je hodín"),
+    "sl": ("fiona", "leona", "mona", "ana", "dobro jutro", "kako si", "najlepša hvala", "ne vem", "nasvidenje", "koliko je ura"),
+    "sq": ("fiona", "leona", "mona", "ana", "mirëmëngjes", "si jeni", "faleminderit shumë", "nuk e di", "mirupafshim", "sa është ora"),
+    "sr": ("фиона", "леона", "мона", "ана", "добро јутро", "како си", "хвала пуно", "не знам", "довиђења", "колико је сати"),
+    "st": ("fiona", "leona", "anna", "dumela", "o phela jwang", "ke a leboha", "ha ke tsebe", "sala hantle", "ke nako mang", "ho lokile"),
+    "sv": ("fiona", "leona", "mona", "anna", "god morgon", "hur mår du", "tack så mycket", "jag vet inte", "hej då", "vad är klockan"),
+    "sw": ("fiona", "leona", "amina", "habari za asubuhi", "habari yako", "asante sana", "sijui", "kwaheri", "ni saa ngapi", "niko sawa"),
+    "ta": ("அயன்", "மோனா", "வணக்கம்", "காலை வணக்கம்", "எப்படி இருக்கிறீர்கள்", "நன்றி", "எனக்கு தெரியாது", "மணி என்ன", "போய் வருகிறேன்", "நல்லது"),
+    "te": ("అయాన్", "మోనా", "నమస్కారం", "శుభోదయం", "ఎలా ఉన్నారు", "ధన్యవాదాలు", "నాకు తెలియదు", "సమయం ఎంత అయింది", "మళ్ళీ కలుద్దాం", "బాగుంది"),
+    "th": ("อาย", "โมนา", "สวัสดี", "อรุณสวัสดิ์", "สบายดีไหม", "ขอบคุณมาก", "ฉันไม่รู้", "ตอนนี้กี่โมงแล้ว", "ลาก่อน", "ทุกอย่างเรียบร้อย"),
+    "tn": ("fiona", "leona", "anna", "dumela", "o tsogile jang", "ke a leboga", "ga ke itse", "tsamaya sentle", "nako ke mang", "go siame"),
+    "tr": ("fiona", "leona", "mona", "anna", "günaydın", "nasılsın", "çok teşekkür ederim", "bilmiyorum", "hoşça kal", "saat kaç"),
+    "tt": ("айна", "анна", "исәнмесез", "хәерле иртә", "хәлләрегез ничек", "бик зур рәхмәт", "мин белмим", "сау булыгыз", "сәгать ничә", "барысы да яхшы"),
+    "uk": ("фіона", "леона", "мона", "анна", "доброго ранку", "як справи", "дуже дякую", "я не знаю", "до побачення", "котра година"),
+    "ur": ("ایان", "مونا", "سلام", "صبح بخیر", "آپ کیسے ہیں", "بہت شکریہ", "مجھے نہیں معلوم", "خدا حافظ", "کیا وقت ہوا ہے", "سب ٹھیک ہے"),
+    "vi": ("an", "lan", "hoa", "xin chào", "chào buổi sáng", "bạn khỏe không", "cảm ơn rất nhiều", "tôi không biết", "tạm biệt", "bây giờ là mấy giờ"),
+    "xh": ("fiona", "leona", "nomsa", "molo", "unjani", "enkosi kakhulu", "andazi", "sala kakuhle", "ngubani ixesha", "kulungile"),
+    "zh": ("你好", "早上好", "你怎么样", "非常感谢", "我不知道", "再见", "现在几点了", "没关系", "请帮帮我", "一切都好"),
+}
+
 
 @dataclass(frozen=True)
 class LanguageTargetConfig:
@@ -515,6 +593,8 @@ def update_languages_config(config_path: Path, local_files_only: bool = False) -
                 merged_entry["voices"] = catalog_entries[code]["voices"]
             else:
                 merged_entry.pop("voices", None)
+        if not merged_entry.get("negative_phrases") and code in DEFAULT_NEGATIVE_PHRASES:
+            merged_entry["negative_phrases"] = list(DEFAULT_NEGATIVE_PHRASES[code])
         updated_langs[code] = merged_entry
 
     config_data["languages"] = updated_langs

@@ -30,6 +30,18 @@
     "af": {
       "voices": [
         "af/af_ZA/google/medium/af_ZA-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "ilona",
+        "mona",
+        "anna",
+        "goeiemôre",
+        "hoe gaan dit",
+        "baie dankie",
+        "ek weet nie",
+        "totsiens",
+        "wat is die tyd"
       ]
     },
     "af_ZA": {},
@@ -37,6 +49,18 @@
       "voices": [
         "ar/ar_JO/clartts/medium/ar_JO-clartts-medium.onnx",
         "ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx"
+      ],
+      "negative_phrases": [
+        "أيمن",
+        "ليلى",
+        "أهلا",
+        "صباح الخير",
+        "مساء الخير",
+        "كيف حالك",
+        "شكرا جزيلا",
+        "لا أعرف",
+        "مع السلامة",
+        "ما الوقت الآن"
       ]
     },
     "ar_JO": {},
@@ -44,18 +68,54 @@
       "voices": [
         "as/as_IN/rasa_female/medium/as_IN-rasa_female-medium.onnx",
         "as/as_IN/rasa_male/medium/as_IN-rasa_male-medium.onnx"
+      ],
+      "negative_phrases": [
+        "অন্য",
+        "মোনা",
+        "নমস্কাৰ",
+        "সুপ্ৰভাত",
+        "কেনে আছে",
+        "ধন্যবাদ",
+        "মই নাজানো",
+        "সময় কিমান",
+        "ভাল লাগিল",
+        "আহোঁ"
       ]
     },
     "as_IN": {},
     "bg": {
       "voices": [
         "bg/bg_BG/dimitar/medium/bg_BG-dimitar-medium.onnx"
+      ],
+      "negative_phrases": [
+        "иона",
+        "фиона",
+        "мона",
+        "анна",
+        "добро утро",
+        "как си",
+        "благодаря много",
+        "не знам",
+        "довиждане",
+        "колко е часът"
       ]
     },
     "bg_BG": {},
     "bn": {
       "voices": [
         "bn/bn_BD/google/medium/bn_BD-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "অয়ন",
+        "মোনা",
+        "আন্না",
+        "সুপ্রভাত",
+        "কেমন আছেন",
+        "ধন্যবাদ",
+        "আমি জানি না",
+        "সময় কত",
+        "ভালো আছি",
+        "বিদায়"
       ]
     },
     "bn_BD": {},
@@ -63,6 +123,18 @@
       "voices": [
         "ca/ca_ES/upc_ona/medium/ca_ES-upc_ona-medium.onnx",
         "ca/ca_ES/upc_pau/x_low/ca_ES-upc_pau-x_low.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "ramona",
+        "anna",
+        "bon dia",
+        "com estàs",
+        "moltes gràcies",
+        "no ho sé",
+        "fins després",
+        "quina hora és"
       ]
     },
     "ca_ES": {},
@@ -70,6 +142,18 @@
       "voices": [
         "cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx",
         "cs/cs_CZ/kasandra/medium/cs_CZ-kasandra-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "dobré ráno",
+        "jak se máš",
+        "děkuji moc",
+        "nevím",
+        "na shledanou",
+        "kolik je hodin"
       ]
     },
     "cs_CZ": {},
@@ -77,12 +161,36 @@
       "voices": [
         "cy/cy_GB/bu_tts/medium/cy_GB-bu_tts-medium.onnx",
         "cy/cy_GB/gwryw_gogleddol/medium/cy_GB-gwryw_gogleddol-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "anna",
+        "bore da",
+        "sut wyt ti",
+        "diolch yn fawr",
+        "dwi ddim yn gwybod",
+        "hwyl fawr",
+        "faint o'r gloch yw hi",
+        "nos da"
       ]
     },
     "cy_GB": {},
     "da": {
       "voices": [
         "da/da_DK/talesyntese/medium/da_DK-talesyntese-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "godmorgen",
+        "hvordan har du det",
+        "mange tak",
+        "jeg ved det ikke",
+        "farvel",
+        "hvad er klokken"
       ]
     },
     "da_DK": {},
@@ -146,6 +254,18 @@
       "voices": [
         "el/el_GR/joy/medium/el_GR-joy-medium.onnx",
         "el/el_GR/rapunzelina/medium/el_GR-rapunzelina-medium.onnx"
+      ],
+      "negative_phrases": [
+        "ιόνα",
+        "φιόνα",
+        "μόνα",
+        "άννα",
+        "καλημέρα",
+        "τι κάνεις",
+        "ευχαριστώ πολύ",
+        "δεν ξέρω",
+        "αντίο",
+        "τι ώρα είναι"
       ]
     },
     "el_GR": {},
@@ -258,6 +378,19 @@
         "es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx",
         "es/es_MX/ald/medium/es_MX-ald-medium.onnx",
         "es/es_MX/claude/high/es_MX-claude-high.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "ramona",
+        "persona",
+        "corona",
+        "buenos días",
+        "cómo estás",
+        "muchas gracias",
+        "no lo sé",
+        "hasta luego",
+        "qué hora es"
       ]
     },
     "es_AR": {
@@ -281,6 +414,18 @@
     "et": {
       "voices": [
         "et/et_EE/news/medium/et_EE-news-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "tere hommikust",
+        "kuidas läheb",
+        "tänan väga",
+        "ma ei tea",
+        "head aega",
+        "mis kell on"
       ]
     },
     "et_EE": {},
@@ -288,6 +433,18 @@
       "voices": [
         "eu/eu_ES/antton/medium/eu_ES-antton-medium.onnx",
         "eu/eu_ES/maider/medium/eu_ES-maider-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "anna",
+        "egun on",
+        "zer moduz",
+        "eskerrik asko",
+        "ez dakit",
+        "agur",
+        "zer ordu da",
+        "gabon"
       ]
     },
     "eu_ES": {},
@@ -299,12 +456,36 @@
         "fa/fa_IR/gyro/medium/fa_IR-gyro-medium.onnx",
         "fa/fa_IR/magnoliasis/medium/fa_IR-magnoliasis-medium.onnx",
         "fa/fa_IR/reza_ibrahim/medium/fa_IR-reza_ibrahim-medium.onnx"
+      ],
+      "negative_phrases": [
+        "آوا",
+        "مونا",
+        "آنا",
+        "سلام",
+        "صبح بخیر",
+        "حال شما چطور است",
+        "ممنون",
+        "نمی‌دانم",
+        "خداحافظ",
+        "ساعت چند است"
       ]
     },
     "fa_IR": {},
     "fi": {
       "voices": [
         "fi/fi_FI/harri/medium/fi_FI-harri-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "hyvää huomenta",
+        "mitä kuuluu",
+        "kiitos paljon",
+        "en tiedä",
+        "näkemiin",
+        "paljonko kello on"
       ]
     },
     "fi_FI": {},
@@ -315,18 +496,55 @@
         "fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx",
         "fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx",
         "fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "léona",
+        "mona",
+        "ramona",
+        "persona",
+        "bonjour",
+        "comment ça va",
+        "merci beaucoup",
+        "je ne sais pas",
+        "au revoir",
+        "quelle heure est-il"
       ]
     },
     "fr_FR": {},
     "gu": {
       "voices": [
         "gu/gu_IN/google/medium/gu_IN-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "અયન",
+        "મોના",
+        "સુપ્રભાત",
+        "કેમ છો",
+        "આભાર",
+        "મને ખબર નથી",
+        "સમય શું થયો",
+        "નમસ્તે",
+        "સારું છે",
+        "આવજો"
       ]
     },
     "gu_IN": {},
     "he": {
       "voices": [
         "he/he_IL/saspeech/medium/he_IL-saspeech-medium.onnx"
+      ],
+      "negative_phrases": [
+        "יואב",
+        "אילנה",
+        "רונה",
+        "בוקר טוב",
+        "מה שלומך",
+        "תודה רבה",
+        "אני לא יודע",
+        "להתראות",
+        "מה השעה",
+        "לילה טוב"
       ]
     },
     "he_IL": {},
@@ -335,6 +553,18 @@
         "hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx",
         "hi/hi_IN/priyamvada/medium/hi_IN-priyamvada-medium.onnx",
         "hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx"
+      ],
+      "negative_phrases": [
+        "अयान",
+        "मोना",
+        "अन्ना",
+        "नमस्ते",
+        "सुप्रभात",
+        "आप कैसे हैं",
+        "धन्यवाद",
+        "मुझे नहीं पता",
+        "अलविदा",
+        "समय क्या हुआ है"
       ]
     },
     "hi_IN": {},
@@ -343,18 +573,54 @@
         "hu/hu_HU/anna/medium/hu_HU-anna-medium.onnx",
         "hu/hu_HU/berta/medium/hu_HU-berta-medium.onnx",
         "hu/hu_HU/imre/medium/hu_HU-imre-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "jó reggelt",
+        "hogy vagy",
+        "köszönöm szépen",
+        "nem tudom",
+        "viszontlátásra",
+        "hány óra van"
       ]
     },
     "hu_HU": {},
     "hy": {
       "voices": [
         "hy/hy_AM/gor/medium/hy_AM-gor-medium.onnx"
+      ],
+      "negative_phrases": [
+        "աննա",
+        "մոնա",
+        "բարև ձեզ",
+        "բարի լույս",
+        "ինչպես եք",
+        "շնորհակալություն",
+        "չգիտեմ",
+        "ցտեսություն",
+        "ժամը քանիսն է",
+        "ամեն ինչ լավ է"
       ]
     },
     "hy_AM": {},
     "id": {
       "voices": [
         "id/id_ID/news_tts/medium/id_ID-news_tts-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "selamat pagi",
+        "apa kabar",
+        "terima kasih",
+        "saya tidak tahu",
+        "sampai jumpa",
+        "jam berapa sekarang"
       ]
     },
     "id_ID": {},
@@ -365,6 +631,18 @@
         "is/is_IS/steinn/medium/is_IS-steinn-medium.onnx",
         "is/is_IS/talromur/medium/is_IS-talromur-medium.onnx",
         "is/is_IS/ugla/medium/is_IS-ugla-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fíóna",
+        "jóna",
+        "móna",
+        "anna",
+        "góðan daginn",
+        "hvernig hefur þú það",
+        "takk kærlega",
+        "ég veit það ekki",
+        "bless",
+        "hvað er klukkan"
       ]
     },
     "is_IS": {},
@@ -373,6 +651,19 @@
         "it/it_IT/paola/medium/it_IT-paola-medium.onnx",
         "it/it_IT/riccardo/x_low/it_IT-riccardo-x_low.onnx",
         "it/it_IT/serena/medium/it_IT-serena-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "ramona",
+        "persona",
+        "verona",
+        "buongiorno",
+        "come stai",
+        "grazie mille",
+        "non lo so",
+        "arrivederci",
+        "che ore sono"
       ]
     },
     "it_IT": {},
@@ -380,12 +671,36 @@
       "voices": [
         "ja/ja_JP/hi_fi_captain/medium/ja_JP-hi_fi_captain-medium.onnx",
         "ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx"
+      ],
+      "negative_phrases": [
+        "あおい",
+        "あやの",
+        "りおな",
+        "おはよう",
+        "こんにちは",
+        "元気ですか",
+        "ありがとう",
+        "わかりません",
+        "さようなら",
+        "今何時ですか"
       ]
     },
     "ja_JP": {},
     "ka": {
       "voices": [
         "ka/ka_GE/natia/medium/ka_GE-natia-medium.onnx"
+      ],
+      "negative_phrases": [
+        "ანა",
+        "მონა",
+        "ნინო",
+        "გამარჯობა",
+        "დილა მშვიდობისა",
+        "როგორ ხარ",
+        "მადლობა",
+        "არ ვიცი",
+        "ნახვამდის",
+        "რომელი საათია"
       ]
     },
     "ka_GE": {},
@@ -394,30 +709,90 @@
         "kk/kk_KZ/iseke/x_low/kk_KZ-iseke-x_low.onnx",
         "kk/kk_KZ/issai/high/kk_KZ-issai-high.onnx",
         "kk/kk_KZ/raya/x_low/kk_KZ-raya-x_low.onnx"
+      ],
+      "negative_phrases": [
+        "айна",
+        "дана",
+        "сәлеметсіз бе",
+        "қайырлы таң",
+        "қалыңыз қалай",
+        "рахмет",
+        "мен білмеймін",
+        "сау болыңыз",
+        "сағат неше болды",
+        "бәрі жақсы"
       ]
     },
     "kk_KZ": {},
     "kn": {
       "voices": [
         "kn/kn_IN/google/medium/kn_IN-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "ಅಯನ್",
+        "ಮೋನಾ",
+        "ನಮಸ್ಕಾರ",
+        "ಶುಭೋದಯ",
+        "ಹೇಗಿದ್ದೀರಿ",
+        "ಧನ್ಯವಾದಗಳು",
+        "ನನಗೆ ಗೊತ್ತಿಲ್ಲ",
+        "ಸಮಯ ಎಷ್ಟು",
+        "ಹೋಗಿ ಬರುತ್ತೇನೆ",
+        "ಒಳ್ಳೆಯದು"
       ]
     },
     "kn_IN": {},
     "ko": {
       "voices": [
         "ko/ko_KR/kss/medium/ko_KR-kss-medium.onnx"
+      ],
+      "negative_phrases": [
+        "아영",
+        "유나",
+        "수아",
+        "안녕하세요",
+        "좋은 아침입니다",
+        "어떻게 지내세요",
+        "감사합니다",
+        "잘 모르겠어요",
+        "안녕히 계세요",
+        "지금 몇 시예요"
       ]
     },
     "ko_KR": {},
     "ku": {
       "voices": [
         "ku/ku_TR/berfin_renas/medium/ku_TR-berfin_renas-medium.onnx"
+      ],
+      "negative_phrases": [
+        "arîn",
+        "lîna",
+        "mona",
+        "rojbaş",
+        "tu çawa yî",
+        "spas dikim",
+        "ez nizanim",
+        "bi xatirê te",
+        "saet çend e",
+        "her tişt baş e"
       ]
     },
     "ku_TR": {},
     "lb": {
       "voices": [
         "lb/lb_LU/marylux/medium/lb_LU-marylux-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "gudde moien",
+        "wéi geet et",
+        "villmools merci",
+        "ech weess net",
+        "äddi",
+        "wéi vill auer ass et"
       ]
     },
     "lb_LU": {},
@@ -425,12 +800,36 @@
       "voices": [
         "lt/lt_LT/ingute/medium/lt_LT-ingute-medium.onnx",
         "lt/lt_LT/reginute1/medium/lt_LT-reginute1-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "ona",
+        "labas rytas",
+        "kaip sekasi",
+        "labai ačiū",
+        "nežinau",
+        "iki pasimatymo",
+        "kiek dabar valandų"
       ]
     },
     "lt_LT": {},
     "lv": {
       "voices": [
         "lv/lv_LV/aivars/medium/lv_LV-aivars-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "labrīt",
+        "kā jums klājas",
+        "liels paldies",
+        "es nezinu",
+        "uz redzēšanos",
+        "cik ir pulkstenis"
       ]
     },
     "lv_LV": {},
@@ -439,12 +838,36 @@
         "ml/ml_IN/arjun/medium/ml_IN-arjun-medium.onnx",
         "ml/ml_IN/google/medium/ml_IN-google-medium.onnx",
         "ml/ml_IN/meera/medium/ml_IN-meera-medium.onnx"
+      ],
+      "negative_phrases": [
+        "അയൻ",
+        "മോന",
+        "നമസ്കാരം",
+        "സുപ്രഭാതം",
+        "സുഖമാണോ",
+        "നന്ദി",
+        "എനിക്കറിയില്ല",
+        "സമയം എത്രയായി",
+        "വിട",
+        "എല്ലാം നന്നായിരിക്കുന്നു"
       ]
     },
     "ml_IN": {},
     "mr": {
       "voices": [
         "mr/mr_IN/google/medium/mr_IN-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "अयान",
+        "मोना",
+        "नमस्कार",
+        "सुप्रभात",
+        "कसे आहात",
+        "धन्यवाद",
+        "मला माहित नाही",
+        "किती वाजले",
+        "पुन्हा भेटू",
+        "सगळं ठीक आहे"
       ]
     },
     "mr_IN": {},
@@ -452,6 +875,18 @@
       "voices": [
         "ne/ne_NP/chitwan/medium/ne_NP-chitwan-medium.onnx",
         "ne/ne_NP/google/medium/ne_NP-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "अयान",
+        "मोना",
+        "नमस्ते",
+        "शुभ प्रभात",
+        "कस्तो छ",
+        "धन्यवाद",
+        "मलाई थाहा छैन",
+        "कति बज्यो",
+        "फेरि भेटौँला",
+        "सबै ठीक छ"
       ]
     },
     "ne_NP": {},
@@ -464,6 +899,18 @@
         "nl/nl_NL/mls/medium/nl_NL-mls-medium.onnx",
         "nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx",
         "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "goedemorgen",
+        "hoe gaat het",
+        "dank je wel",
+        "ik weet het niet",
+        "tot ziens",
+        "hoe laat is het"
       ]
     },
     "nl_BE": {
@@ -485,6 +932,18 @@
       "voices": [
         "no/no_NO/nvcc/medium/no_NO-nvcc-medium.onnx",
         "no/no_NO/talesyntese/medium/no_NO-talesyntese-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "god morgen",
+        "hvordan går det",
+        "tusen takk",
+        "jeg vet ikke",
+        "ha det bra",
+        "hva er klokka"
       ]
     },
     "no_NO": {},
@@ -492,6 +951,18 @@
       "voices": [
         "or/or_IN/rasa_female/medium/or_IN-rasa_female-medium.onnx",
         "or/or_IN/rasa_male/medium/or_IN-rasa_male-medium.onnx"
+      ],
+      "negative_phrases": [
+        "ଅୟନ",
+        "ମୋନା",
+        "ନମସ୍କାର",
+        "ସୁପ୍ରଭାତ",
+        "କେମିତି ଅଛନ୍ତି",
+        "ଧନ୍ୟବାଦ",
+        "ମୁଁ ଜାଣେ ନାହିଁ",
+        "ସମୟ କେତେ",
+        "ବିଦାୟ",
+        "ସବୁ ଭଲ ଅଛି"
       ]
     },
     "or_IN": {},
@@ -500,6 +971,18 @@
         "pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx",
         "pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx",
         "pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "dzień dobry",
+        "jak się masz",
+        "dziękuję bardzo",
+        "nie wiem",
+        "do widzenia",
+        "która jest godzina"
       ]
     },
     "pl_PL": {},
@@ -510,6 +993,18 @@
         "pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx",
         "pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx",
         "pt/pt_PT/tugão/medium/pt_PT-tugão-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "ramona",
+        "persona",
+        "bom dia",
+        "como você está",
+        "muito obrigado",
+        "eu não sei",
+        "até logo",
+        "que horas são"
       ]
     },
     "pt_BR": {
@@ -528,6 +1023,18 @@
     "ro": {
       "voices": [
         "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "ana",
+        "bună dimineața",
+        "ce mai faci",
+        "mulțumesc mult",
+        "nu știu",
+        "la revedere",
+        "cât este ceasul"
       ]
     },
     "ro_RO": {},
@@ -538,42 +1045,126 @@
         "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
         "ru/ru_RU/natasha/medium/ru_RU-natasha-medium.onnx",
         "ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx"
+      ],
+      "negative_phrases": [
+        "фиона",
+        "леона",
+        "мона",
+        "анна",
+        "доброе утро",
+        "как дела",
+        "большое спасибо",
+        "я не знаю",
+        "до свидания",
+        "который час"
       ]
     },
     "ru_RU": {},
     "si": {
       "voices": [
         "si/si_LK/google/medium/si_LK-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "අයන්",
+        "මෝනා",
+        "ආයුබෝවන්",
+        "සුභ උදෑසනක්",
+        "කොහොමද",
+        "බොහොම ස්තූතියි",
+        "මම දන්නේ නැහැ",
+        "වේලාව කීයද",
+        "ගිහින් එන්නම්",
+        "හොඳයි"
       ]
     },
     "si_LK": {},
     "sk": {
       "voices": [
         "sk/sk_SK/lili/medium/sk_SK-lili-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "dobré ráno",
+        "ako sa máš",
+        "ďakujem veľmi pekne",
+        "neviem",
+        "dovidenia",
+        "koľko je hodín"
       ]
     },
     "sk_SK": {},
     "sl": {
       "voices": [
         "sl/sl_SI/artur/medium/sl_SI-artur-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "ana",
+        "dobro jutro",
+        "kako si",
+        "najlepša hvala",
+        "ne vem",
+        "nasvidenje",
+        "koliko je ura"
       ]
     },
     "sl_SI": {},
     "sq": {
       "voices": [
         "sq/sq_AL/edon/medium/sq_AL-edon-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "ana",
+        "mirëmëngjes",
+        "si jeni",
+        "faleminderit shumë",
+        "nuk e di",
+        "mirupafshim",
+        "sa është ora"
       ]
     },
     "sq_AL": {},
     "sr": {
       "voices": [
         "sr/sr_RS/serbski_institut/medium/sr_RS-serbski_institut-medium.onnx"
+      ],
+      "negative_phrases": [
+        "фиона",
+        "леона",
+        "мона",
+        "ана",
+        "добро јутро",
+        "како си",
+        "хвала пуно",
+        "не знам",
+        "довиђења",
+        "колико је сати"
       ]
     },
     "sr_RS": {},
     "st": {
       "voices": [
         "st/st_ZA/google/medium/st_ZA-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "anna",
+        "dumela",
+        "o phela jwang",
+        "ke a leboha",
+        "ha ke tsebe",
+        "sala hantle",
+        "ke nako mang",
+        "ho lokile"
       ]
     },
     "st_ZA": {},
@@ -582,18 +1173,54 @@
         "sv/sv_SE/alma/medium/sv_SE-alma-medium.onnx",
         "sv/sv_SE/lisa/medium/sv_SE-lisa-medium.onnx",
         "sv/sv_SE/nst/medium/sv_SE-nst-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "god morgon",
+        "hur mår du",
+        "tack så mycket",
+        "jag vet inte",
+        "hej då",
+        "vad är klockan"
       ]
     },
     "sv_SE": {},
     "sw": {
       "voices": [
         "sw/sw_CD/lanfrica/medium/sw_CD-lanfrica-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "amina",
+        "habari za asubuhi",
+        "habari yako",
+        "asante sana",
+        "sijui",
+        "kwaheri",
+        "ni saa ngapi",
+        "niko sawa"
       ]
     },
     "sw_CD": {},
     "ta": {
       "voices": [
         "ta/ta_IN/google/medium/ta_IN-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "அயன்",
+        "மோனா",
+        "வணக்கம்",
+        "காலை வணக்கம்",
+        "எப்படி இருக்கிறீர்கள்",
+        "நன்றி",
+        "எனக்கு தெரியாது",
+        "மணி என்ன",
+        "போய் வருகிறேன்",
+        "நல்லது"
       ]
     },
     "ta_IN": {},
@@ -603,30 +1230,90 @@
         "te/te_IN/maya/medium/te_IN-maya-medium.onnx",
         "te/te_IN/padmavathi/medium/te_IN-padmavathi-medium.onnx",
         "te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx"
+      ],
+      "negative_phrases": [
+        "అయాన్",
+        "మోనా",
+        "నమస్కారం",
+        "శుభోదయం",
+        "ఎలా ఉన్నారు",
+        "ధన్యవాదాలు",
+        "నాకు తెలియదు",
+        "సమయం ఎంత అయింది",
+        "మళ్ళీ కలుద్దాం",
+        "బాగుంది"
       ]
     },
     "te_IN": {},
     "th": {
       "voices": [
         "th/th_TH/tsync2/medium/th_TH-tsync2-medium.onnx"
+      ],
+      "negative_phrases": [
+        "อาย",
+        "โมนา",
+        "สวัสดี",
+        "อรุณสวัสดิ์",
+        "สบายดีไหม",
+        "ขอบคุณมาก",
+        "ฉันไม่รู้",
+        "ตอนนี้กี่โมงแล้ว",
+        "ลาก่อน",
+        "ทุกอย่างเรียบร้อย"
       ]
     },
     "th_TH": {},
     "tn": {
       "voices": [
         "tn/tn_ZA/google/medium/tn_ZA-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "anna",
+        "dumela",
+        "o tsogile jang",
+        "ke a leboga",
+        "ga ke itse",
+        "tsamaya sentle",
+        "nako ke mang",
+        "go siame"
       ]
     },
     "tn_ZA": {},
     "tr": {
       "voices": [
         "tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "mona",
+        "anna",
+        "günaydın",
+        "nasılsın",
+        "çok teşekkür ederim",
+        "bilmiyorum",
+        "hoşça kal",
+        "saat kaç"
       ]
     },
     "tr_TR": {},
     "tt": {
       "voices": [
         "tt/tt_RU/issai_female/medium/tt_RU-issai_female-medium.onnx"
+      ],
+      "negative_phrases": [
+        "айна",
+        "анна",
+        "исәнмесез",
+        "хәерле иртә",
+        "хәлләрегез ничек",
+        "бик зур рәхмәт",
+        "мин белмим",
+        "сау булыгыз",
+        "сәгать ничә",
+        "барысы да яхшы"
       ]
     },
     "tt_RU": {},
@@ -637,6 +1324,18 @@
         "uk/uk_UA/oleksa/high/uk_UA-oleksa-high.onnx",
         "uk/uk_UA/tetiana/high/uk_UA-tetiana-high.onnx",
         "uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx"
+      ],
+      "negative_phrases": [
+        "фіона",
+        "леона",
+        "мона",
+        "анна",
+        "доброго ранку",
+        "як справи",
+        "дуже дякую",
+        "я не знаю",
+        "до побачення",
+        "котра година"
       ]
     },
     "uk_UA": {},
@@ -644,6 +1343,18 @@
       "voices": [
         "ur/ur_PK/aegis_female/medium/ur_PK-aegis_female-medium.onnx",
         "ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx"
+      ],
+      "negative_phrases": [
+        "ایان",
+        "مونا",
+        "سلام",
+        "صبح بخیر",
+        "آپ کیسے ہیں",
+        "بہت شکریہ",
+        "مجھے نہیں معلوم",
+        "خدا حافظ",
+        "کیا وقت ہوا ہے",
+        "سب ٹھیک ہے"
       ]
     },
     "ur_PK": {},
@@ -652,12 +1363,36 @@
         "vi/vi_VN/25hours_single/low/vi_VN-25hours_single-low.onnx",
         "vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
         "vi/vi_VN/vivos/x_low/vi_VN-vivos-x_low.onnx"
+      ],
+      "negative_phrases": [
+        "an",
+        "lan",
+        "hoa",
+        "xin chào",
+        "chào buổi sáng",
+        "bạn khỏe không",
+        "cảm ơn rất nhiều",
+        "tôi không biết",
+        "tạm biệt",
+        "bây giờ là mấy giờ"
       ]
     },
     "vi_VN": {},
     "xh": {
       "voices": [
         "xh/xh_ZA/google/medium/xh_ZA-google-medium.onnx"
+      ],
+      "negative_phrases": [
+        "fiona",
+        "leona",
+        "nomsa",
+        "molo",
+        "unjani",
+        "enkosi kakhulu",
+        "andazi",
+        "sala kakuhle",
+        "ngubani ixesha",
+        "kulungile"
       ]
     },
     "xh_ZA": {},
@@ -666,6 +1401,18 @@
         "zh/zh_CN/chaowen/medium/zh_CN-chaowen-medium.onnx",
         "zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
         "zh/zh_CN/xiao_ya/medium/zh_CN-xiao_ya-medium.onnx"
+      ],
+      "negative_phrases": [
+        "你好",
+        "早上好",
+        "你怎么样",
+        "非常感谢",
+        "我不知道",
+        "再见",
+        "现在几点了",
+        "没关系",
+        "请帮帮我",
+        "一切都好"
       ]
     },
     "zh_CN": {}
