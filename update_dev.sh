@@ -43,7 +43,9 @@ python -m pip install --upgrade \
     requests \
     tqdm \
     sounddevice \
-    sherpa-onnx
+    sherpa-onnx \
+    piper-tts \
+    huggingface-hub
 
 "$script_dir/Charon/update_dev.sh" Aiona
 
@@ -63,4 +65,5 @@ print(f"Sounddevice version: {sounddevice.__version__}")
 print(f"ONNX Runtime version: {onnxruntime.__version__}")
 print(f"OpenWakeWord version: {version('openwakeword')}")
 print(f"Sherpa-ONNX version: {sherpa_onnx.__version__}")
+print(f"Piper-TTS version: {version('piper-tts')}")
 PY

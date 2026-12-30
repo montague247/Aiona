@@ -66,3 +66,4 @@ __pycache__/
 models/piper_voices/
 models/training/
 models/speaker/
+models/stt/

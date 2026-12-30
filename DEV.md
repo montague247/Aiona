@@ -7,7 +7,8 @@ C# projects and Python services live side by side at the repository root so `.NE
 ```text
 Aiona/
 ├── config/
-│   └── wakeword_training.json   # Global, language/region, and model training config
+│   ├── wakeword_training.json   # Global, language/region, and model training config
+│   └── ui.json                  # Testing UI, wakeword, speaker, STT, Ollama & TTS config
 ├── src/
 │   ├── Aiona.slnx               # .NET 10 solution
 │   ├── Aiona.Core/              # Core .NET library
@@ -18,21 +19,38 @@ Aiona/
 │   │   ├── __main__.py          # Entry point for `python -m wakeword`
 │   │   ├── train_model.py       # Config-driven openWakeWord ONNX trainer
 │   │   └── test_model.py        # Interactive / CLI wake-word microphone tester
-│   └── speaker/
+│   ├── speaker/
+│   │   ├── __init__.py
+│   │   ├── __main__.py          # Entry point for `python -m speaker`
+│   │   ├── common.py            # Speaker ONNX models, Silero VAD, and profile store
+│   │   ├── register.py          # Guided voice enrollment & profile management CLI
+│   │   └── identify.py          # Continuous microphone / WAV speaker identifier
+│   ├── tts/
+│   │   ├── __init__.py
+│   │   ├── __main__.py          # Entry point for `python -m tts`
+│   │   └── speak.py             # Reusable Piper TTS synthesizer, player & CLI tester
+│   └── ui/
 │       ├── __init__.py
-│       ├── __main__.py          # Entry point for `python -m speaker`
-│       ├── common.py            # Speaker ONNX models, Silero VAD, and profile store
-│       ├── register.py          # Guided voice enrollment & profile management CLI
-│       └── identify.py          # Continuous microphone / WAV speaker identifier
+│       ├── __main__.py          # Entry point for `python -m ui`
+│       ├── config.py            # Loader for config/ui.json
+│       ├── stt.py               # sherpa-onnx Whisper STT wrapper
+│       ├── ollama_client.py     # Local Ollama HTTP client
+│       ├── engine.py            # Standby/active state machine, audio & registration loop
+│       ├── server.py            # HTTP + SSE server for UI & API
+│       ├── app.py               # CLI entry point for UI service
+│       └── web/                 # Harmonic HTML/CSS/JS testing interface
 ├── models/
 │   ├── wakeword/                # Pre-trained & custom .onnx wake-word models (e.g. aiona.onnx)
 │   ├── speaker/                 # Downloaded speaker ONNX models, profiles.json & clips (gitignored)
-│   ├── piper_voices/            # Cached Piper TTS voices (downloaded on demand)
+│   ├── stt/                     # Downloaded sherpa-onnx Whisper STT models (gitignored)
+│   ├── piper_voices/            # Cached Piper TTS voices (downloaded on demand, gitignored)
 │   └── training/                # Cached RIR, ESC-50 noise, and FP validation datasets (gitignored)
 ├── scripts/
 │   ├── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
 │   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register.py
-│   └── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify.py
+│   ├── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify.py
+│   ├── tts.sh                   # Activates .venv, ensures TTS deps, runs speak.py
+│   └── ui.sh                    # Activates .venv, ensures UI deps, runs services/ui/app.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
 ├── Charon/                      # Shared submodule (scripts/activate_env.sh, update_dev.sh)
@@ -225,6 +243,48 @@ Use [scripts/identify_speaker.sh](scripts/identify_speaker.sh) to listen continu
 # Or invoke directly via Python inside the activated environment
 PYTHONPATH=services python -m speaker identify --threshold 0.55
 ```
+
+---
+
+## TTS Testing Service
+
+Use [scripts/tts.sh](scripts/tts.sh) (wrapping [services/tts/speak.py](services/tts/speak.py)) to test Piper TTS synthesis and audio playback standalone:
+
+```bash
+# List available presets & locally cached voices
+./scripts/tts.sh --list-voices
+
+# Speak text aloud (downloads voice on demand into models/piper_voices/)
+./scripts/tts.sh "Hallo, ich bin Aiona." --voice de-thorsten
+
+# Synthesize to a WAV file without playback, or enter interactive mode
+./scripts/tts.sh "Testing English voice output." --voice en-lessac -o /tmp/test.wav --no-play
+./scripts/tts.sh
+```
+
+---
+
+## Interactive Testing UI (`ui`)
+
+Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.json)) to launch the integrated testing console in your browser:
+
+```bash
+# Launch UI (defaults to standby listening for wake word 'aiona', 5-minute inactivity timeout)
+./scripts/ui.sh
+
+# Customize config path, port, Ollama model, wake word, or start directly in active mode
+./scripts/ui.sh --config config/ui.json --port 8765 --wakeword aiona --active
+
+# Headless / text-only test mode without microphone capture
+./scripts/ui.sh --no-mic --no-browser
+```
+
+The UI combines:
+- **Standby & 5-Minute Timeout**: Waits for `aiona` (or any selected wake-word model) and returns automatically to standby after 5 minutes of inactivity.
+- **Continuous Speaker Identification**: Highlights the live and recently detected speakers with similarity scores and margins.
+- **Guided Speaker Registration**: Modal wizard (`Register User`) to enroll new voice profiles directly through the UI.
+- **STT → Ollama → TTS Pipeline**: Transcribes spoken utterances with `sherpa-onnx` Whisper, sends them with speaker attribution to local Ollama, and speaks replies via [services/tts](services/tts).
+- **TTS Test Bench & Live Debug Log**: Standalone voice/speed testing plus a timestamped, source-filtered log (`user`, `ai`, `speaker`, `wakeword`, `stt`, `tts`, `register`, `system`).
 
 ---
 

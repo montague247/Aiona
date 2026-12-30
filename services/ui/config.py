@@ -1,0 +1,233 @@
+"""Configuration loading and path resolution for the Aiona testing UI."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+from typing import Any, Optional
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_UI_CONFIG_PATH = REPO_ROOT / "config" / "ui.json"
+
+
+def resolve_repo_path(path_value: str | Path) -> Path:
+    """Resolve a path relative to REPO_ROOT unless already absolute."""
+    path = Path(path_value).expanduser()
+    if path.is_absolute():
+        return path
+    return REPO_ROOT / path
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    host: str = "127.0.0.1"
+    port: int = 8765
+    open_browser: bool = True
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    inactivity_timeout_seconds: float = 300.0
+    start_in_standby: bool = True
+    audio_device: Optional[str | int] = None
+    pause_mic_during_tts: bool = True
+
+
+@dataclass(frozen=True)
+class WakewordConfig:
+    model: str = "aiona"
+    models_dir: Path = REPO_ROOT / "models" / "wakeword"
+    threshold: float = 0.5
+    debounce_seconds: float = 2.0
+
+
+@dataclass(frozen=True)
+class SpeakerConfig:
+    model: str = "wespeaker-resnet34-lm"
+    models_dir: Path = REPO_ROOT / "models" / "speaker"
+    profiles_path: Path = REPO_ROOT / "models" / "speaker" / "profiles.json"
+    recordings_dir: Path = REPO_ROOT / "models" / "speaker" / "recordings"
+    threshold: float = 0.55
+    min_margin: float = 0.03
+    vad_threshold: float = 0.5
+    min_speech_seconds: float = 1.0
+    window_seconds: float = 3.0
+    hop_seconds: float = 1.0
+    min_silence_seconds: float = 0.45
+    recent_window_seconds: float = 20.0
+    enrollment_samples: int = 4
+    enrollment_min_speech_seconds: float = 2.5
+    enrollment_max_record_seconds: float = 12.0
+    enrollment_language: str = "mixed"
+
+
+@dataclass(frozen=True)
+class SttConfig:
+    model: str = "whisper-base"
+    models_dir: Path = REPO_ROOT / "models" / "stt"
+    language: str = ""
+    language_candidates: str = "de,en"
+    num_threads: int = 4
+    vad_threshold: float = 0.5
+    min_speech_seconds: float = 0.45
+    min_silence_seconds: float = 0.7
+    max_utterance_seconds: float = 20.0
+
+
+@dataclass(frozen=True)
+class OllamaConfig:
+    base_url: str = "http://127.0.0.1:11434"
+    model: str = "gpt-oss:20b"
+    system_prompt: str = (
+        "You are Aiona, a helpful, friendly local voice assistant. Answer concisely in natural "
+        "spoken sentences suitable for text-to-speech, matching the user's language (German or English). "
+        "Avoid markdown tables or code blocks unless asked."
+    )
+    temperature: float = 0.7
+    timeout_seconds: float = 120.0
+    history_turns: int = 10
+    strip_thinking_for_tts: bool = True
+
+
+@dataclass(frozen=True)
+class TtsConfig:
+    voice: str = "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx"
+    voices_by_language: dict[str, str] = field(
+        default_factory=lambda: {
+            "de": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+            "en": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        }
+    )
+    voices_dir: Path = REPO_ROOT / "models" / "piper_voices"
+    length_scale: float = 1.0
+    noise_scale: float = 0.667
+    noise_w_scale: float = 0.8
+    auto_select_voice_by_language: bool = True
+    play_audio: bool = True
+
+
+@dataclass(frozen=True)
+class UiDisplayConfig:
+    title: str = "Aiona Test Console"
+    max_log_entries: int = 500
+
+
+@dataclass(frozen=True)
+class UiConfig:
+    config_path: Path
+    server: ServerConfig = field(default_factory=ServerConfig)
+    session: SessionConfig = field(default_factory=SessionConfig)
+    wakeword: WakewordConfig = field(default_factory=WakewordConfig)
+    speaker: SpeakerConfig = field(default_factory=SpeakerConfig)
+    stt: SttConfig = field(default_factory=SttConfig)
+    ollama: OllamaConfig = field(default_factory=OllamaConfig)
+    tts: TtsConfig = field(default_factory=TtsConfig)
+    ui: UiDisplayConfig = field(default_factory=UiDisplayConfig)
+
+
+def _section(raw: dict[str, Any], name: str) -> dict[str, Any]:
+    val = raw.get(name)
+    return val if isinstance(val, dict) else {}
+
+
+def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
+    """Load config/ui.json (or custom path) with validated defaults."""
+    resolved_cfg_path = (config_path or DEFAULT_UI_CONFIG_PATH).expanduser().resolve()
+    raw: dict[str, Any] = {}
+    if resolved_cfg_path.is_file():
+        with open(resolved_cfg_path, "r", encoding="utf-8") as handle:
+            loaded = json.load(handle)
+        if not isinstance(loaded, dict):
+            raise ValueError(f"Expected JSON object in UI config: {resolved_cfg_path}")
+        raw = loaded
+
+    srv = _section(raw, "server")
+    ses = _section(raw, "session")
+    wk = _section(raw, "wakeword")
+    spk = _section(raw, "speaker")
+    stt = _section(raw, "stt")
+    oll = _section(raw, "ollama")
+    tts = _section(raw, "tts")
+    disp = _section(raw, "ui")
+
+    default_lang_voices = TtsConfig().voices_by_language
+    raw_lang_voices = tts.get("voices_by_language")
+    voices_by_lang = (
+        {str(k): str(v) for k, v in raw_lang_voices.items()}
+        if isinstance(raw_lang_voices, dict)
+        else dict(default_lang_voices)
+    )
+
+    return UiConfig(
+        config_path=resolved_cfg_path,
+        server=ServerConfig(
+            host=str(srv.get("host", "127.0.0.1")),
+            port=int(srv.get("port", 8765)),
+            open_browser=bool(srv.get("open_browser", True)),
+        ),
+        session=SessionConfig(
+            inactivity_timeout_seconds=float(ses.get("inactivity_timeout_seconds", 300.0)),
+            start_in_standby=bool(ses.get("start_in_standby", True)),
+            audio_device=ses.get("audio_device"),
+            pause_mic_during_tts=bool(ses.get("pause_mic_during_tts", True)),
+        ),
+        wakeword=WakewordConfig(
+            model=str(wk.get("model", "aiona")),
+            models_dir=resolve_repo_path(wk.get("models_dir", "models/wakeword")),
+            threshold=float(wk.get("threshold", 0.5)),
+            debounce_seconds=float(wk.get("debounce_seconds", 2.0)),
+        ),
+        speaker=SpeakerConfig(
+            model=str(spk.get("model", "wespeaker-resnet34-lm")),
+            models_dir=resolve_repo_path(spk.get("models_dir", "models/speaker")),
+            profiles_path=resolve_repo_path(spk.get("profiles_path", "models/speaker/profiles.json")),
+            recordings_dir=resolve_repo_path(spk.get("recordings_dir", "models/speaker/recordings")),
+            threshold=float(spk.get("threshold", 0.55)),
+            min_margin=float(spk.get("min_margin", 0.03)),
+            vad_threshold=float(spk.get("vad_threshold", 0.5)),
+            min_speech_seconds=float(spk.get("min_speech_seconds", 1.0)),
+            window_seconds=float(spk.get("window_seconds", 3.0)),
+            hop_seconds=float(spk.get("hop_seconds", 1.0)),
+            min_silence_seconds=float(spk.get("min_silence_seconds", 0.45)),
+            recent_window_seconds=float(spk.get("recent_window_seconds", 20.0)),
+            enrollment_samples=int(spk.get("enrollment_samples", 4)),
+            enrollment_min_speech_seconds=float(spk.get("enrollment_min_speech_seconds", 2.5)),
+            enrollment_max_record_seconds=float(spk.get("enrollment_max_record_seconds", 12.0)),
+            enrollment_language=str(spk.get("enrollment_language", "mixed")),
+        ),
+        stt=SttConfig(
+            model=str(stt.get("model", "whisper-base")),
+            models_dir=resolve_repo_path(stt.get("models_dir", "models/stt")),
+            language=str(stt.get("language", "")),
+            language_candidates=str(stt.get("language_candidates", "de,en")),
+            num_threads=int(stt.get("num_threads", 4)),
+            vad_threshold=float(stt.get("vad_threshold", 0.5)),
+            min_speech_seconds=float(stt.get("min_speech_seconds", 0.45)),
+            min_silence_seconds=float(stt.get("min_silence_seconds", 0.7)),
+            max_utterance_seconds=float(stt.get("max_utterance_seconds", 20.0)),
+        ),
+        ollama=OllamaConfig(
+            base_url=str(oll.get("base_url", "http://127.0.0.1:11434")).rstrip("/"),
+            model=str(oll.get("model", "gpt-oss:20b")),
+            system_prompt=str(oll.get("system_prompt", OllamaConfig.system_prompt)),
+            temperature=float(oll.get("temperature", 0.7)),
+            timeout_seconds=float(oll.get("timeout_seconds", 120.0)),
+            history_turns=int(oll.get("history_turns", 10)),
+            strip_thinking_for_tts=bool(oll.get("strip_thinking_for_tts", True)),
+        ),
+        tts=TtsConfig(
+            voice=str(tts.get("voice", TtsConfig.voice)),
+            voices_by_language=voices_by_lang,
+            voices_dir=resolve_repo_path(tts.get("voices_dir", "models/piper_voices")),
+            length_scale=float(tts.get("length_scale", 1.0)),
+            noise_scale=float(tts.get("noise_scale", 0.667)),
+            noise_w_scale=float(tts.get("noise_w_scale", 0.8)),
+            auto_select_voice_by_language=bool(tts.get("auto_select_voice_by_language", True)),
+            play_audio=bool(tts.get("play_audio", True)),
+        ),
+        ui=UiDisplayConfig(
+            title=str(disp.get("title", "Aiona Test Console")),
+            max_log_entries=int(disp.get("max_log_entries", 500)),
+        ),
+    )

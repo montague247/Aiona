@@ -1,0 +1,465 @@
+"""Reusable Piper TTS synthesis, playback, and CLI test service for Aiona."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import inspect
+from pathlib import Path
+import re
+import sys
+import threading
+import unicodedata
+from typing import Optional
+import wave
+
+from huggingface_hub import hf_hub_download
+import numpy as np
+import sounddevice as sd
+
+try:
+    from piper_tts import PiperVoice, SynthesisConfig
+except ImportError:  # pragma: no cover
+    from piper import PiperVoice, SynthesisConfig  # type: ignore[no-redef]
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_VOICES_DIR = REPO_ROOT / "models" / "piper_voices"
+PIPER_VOICES_REPO = "rhasspy/piper-voices"
+
+VOICE_PRESETS: dict[str, str] = {
+    "de-thorsten": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+    "de-thorsten-emotional": "de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx",
+    "de-kerstin": "de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+    "de-eva_k": "de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx",
+    "de-karlsson": "de/de_DE/karlsson/low/de_DE-karlsson-low.onnx",
+    "de-ramona": "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+    "en-lessac": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+    "en-amy": "en/en_US/amy/medium/en_US-amy-medium.onnx",
+    "en-ryan": "en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+    "en-alba": "en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+    "en-cori": "en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+}
+DEFAULT_VOICE = VOICE_PRESETS["de-thorsten"]
+
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_MARKDOWN_DECOR_RE = re.compile(r"[`*_#]+")
+
+
+def clean_text_for_speech(text: str, strip_thinking: bool = True) -> str:
+    """Normalize AI or user text into clean spoken prose suitable for TTS."""
+    cleaned = _THINK_BLOCK_RE.sub(" ", text) if strip_thinking else text
+    cleaned = _MARKDOWN_DECOR_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def _normalize_phonemes_for_voice(
+    phonemes: list[str],
+    phoneme_id_map: dict[str, list[int]],
+) -> list[str]:
+    """Recompose NFD combining marks (e.g. 'c' + '\\u0327' -> 'ç') when expected."""
+    normalized: list[str] = []
+    for phoneme in phonemes:
+        if (
+            normalized
+            and len(phoneme) == 1
+            and unicodedata.combining(phoneme)
+            and phoneme not in phoneme_id_map
+        ):
+            combined = unicodedata.normalize("NFC", normalized[-1] + phoneme)
+            if combined in phoneme_id_map:
+                normalized[-1] = combined
+                continue
+        normalized.append(phoneme)
+    return normalized
+
+
+class PiperTtsService:
+    """Thread-safe Piper TTS synthesizer and audio playback helper."""
+
+    def __init__(self, voices_dir: Path = DEFAULT_VOICES_DIR) -> None:
+        self.voices_dir = voices_dir
+        self._lock = threading.Lock()
+        self._voice_cache: dict[Path, PiperVoice] = {}
+
+    def list_available_voices(self) -> list[dict[str, str | bool]]:
+        """Return built-in presets and locally cached Piper .onnx voices."""
+        entries: dict[str, dict[str, str | bool]] = {}
+
+        if self.voices_dir.is_dir():
+            for path in sorted(self.voices_dir.rglob("*.onnx")):
+                rel = path.relative_to(self.voices_dir).as_posix()
+                entries[rel] = {
+                    "id": rel,
+                    "label": path.stem,
+                    "downloaded": True,
+                }
+
+        for preset_name, rel_path in VOICE_PRESETS.items():
+            downloaded = (self.voices_dir / rel_path).is_file()
+            if rel_path in entries:
+                entries[rel_path]["preset"] = preset_name
+                entries[rel_path]["label"] = f"{preset_name} ({Path(rel_path).stem})"
+            else:
+                entries[rel_path] = {
+                    "id": rel_path,
+                    "preset": preset_name,
+                    "label": f"{preset_name} ({Path(rel_path).stem})",
+                    "downloaded": downloaded,
+                }
+
+        return list(entries.values())
+
+    def resolve_voice_path(self, voice_spec: str) -> tuple[str, Path]:
+        """Resolve preset, relative HuggingFace voice path, or local .onnx path."""
+        spec = voice_spec.strip() or DEFAULT_VOICE
+        rel_or_path = VOICE_PRESETS.get(spec, spec)
+
+        candidate = Path(rel_or_path).expanduser()
+        if candidate.is_file():
+            return candidate.stem, candidate.resolve()
+
+        local_in_dir = self.voices_dir / rel_or_path
+        if local_in_dir.is_file():
+            return rel_or_path, local_in_dir
+
+        if "/" not in rel_or_path and "\\" not in rel_or_path and self.voices_dir.is_dir():
+            stem_target = rel_or_path[:-5] if rel_or_path.endswith(".onnx") else rel_or_path
+            for match in self.voices_dir.rglob("*.onnx"):
+                if match.stem == stem_target:
+                    return match.relative_to(self.voices_dir).as_posix(), match
+
+        # Download from rhasspy/piper-voices HuggingFace repo
+        self.voices_dir.mkdir(parents=True, exist_ok=True)
+        rel_onnx = rel_or_path if rel_or_path.endswith(".onnx") else f"{rel_or_path}.onnx"
+        onnx_path = Path(
+            hf_hub_download(
+                repo_id=PIPER_VOICES_REPO,
+                filename=rel_onnx,
+                local_dir=str(self.voices_dir),
+            )
+        )
+        json_path = self.voices_dir / f"{rel_onnx}.json"
+        if not json_path.is_file():
+            hf_hub_download(
+                repo_id=PIPER_VOICES_REPO,
+                filename=f"{rel_onnx}.json",
+                local_dir=str(self.voices_dir),
+            )
+        return rel_onnx, onnx_path
+
+    def load_voice(self, voice_spec: str) -> tuple[str, PiperVoice]:
+        """Load and cache a PiperVoice instance."""
+        resolved_id, model_path = self.resolve_voice_path(voice_spec)
+        with self._lock:
+            voice = self._voice_cache.get(model_path)
+            if voice is None:
+                voice = PiperVoice.load(str(model_path))
+                self._voice_cache[model_path] = voice
+        return resolved_id, voice
+
+    def synthesize(
+        self,
+        text: str,
+        voice_spec: str = DEFAULT_VOICE,
+        length_scale: float = 1.0,
+        noise_scale: float = 0.667,
+        noise_w_scale: float = 0.8,
+        speaker_id: Optional[int] = None,
+    ) -> tuple[np.ndarray, int, str]:
+        """Synthesize text into (float32 mono audio in [-1, 1], sample_rate, resolved_voice)."""
+        speak_text = clean_text_for_speech(text, strip_thinking=False)
+        if not speak_text:
+            raise ValueError("Cannot synthesize empty text.")
+
+        resolved_id, voice = self.load_voice(voice_spec)
+        syn_config = SynthesisConfig(
+            speaker_id=speaker_id,
+            length_scale=length_scale,
+            noise_scale=noise_scale,
+            noise_w_scale=noise_w_scale,
+            normalize_audio=True,
+        )
+
+        if (
+            hasattr(voice, "phonemize")
+            and hasattr(voice, "phonemes_to_ids")
+            and hasattr(voice, "phoneme_ids_to_audio")
+        ):
+            chunks: list[np.ndarray] = []
+            phoneme_id_map = getattr(voice.config, "phoneme_id_map", {}) or {}
+            for sentence_phonemes in voice.phonemize(speak_text):
+                if not sentence_phonemes:
+                    continue
+                norm_phonemes = _normalize_phonemes_for_voice(
+                    sentence_phonemes, phoneme_id_map
+                )
+                phoneme_ids = voice.phonemes_to_ids(norm_phonemes)
+                result = voice.phoneme_ids_to_audio(phoneme_ids, syn_config)
+                chunk = result[0] if isinstance(result, tuple) else result
+                chunks.append(np.asarray(chunk, dtype=np.float32))
+            audio = np.concatenate(chunks) if chunks else np.empty(0, dtype=np.float32)
+            sample_rate = int(voice.config.sample_rate)
+        else:
+            buf = io.BytesIO()
+            sig = inspect.signature(voice.synthesize_wav)
+            with wave.open(buf, "wb") as wav_file:
+                if "syn_config" in sig.parameters:
+                    voice.synthesize_wav(speak_text, wav_file, syn_config=syn_config)
+                else:
+                    voice.synthesize_wav(speak_text, wav_file)
+            buf.seek(0)
+            with wave.open(buf, "rb") as wav_in:
+                sample_rate = wav_in.getframerate()
+                pcm = np.frombuffer(
+                    wav_in.readframes(wav_in.getnframes()), dtype=np.int16
+                )
+                audio = (pcm.astype(np.float32) / 32768.0).reshape(-1)
+
+        if audio.size > 0:
+            peak = float(np.max(np.abs(audio)))
+            if peak > 1.0:
+                audio = audio / peak
+        return np.ascontiguousarray(audio, dtype=np.float32), sample_rate, resolved_id
+
+    def play_audio(
+        self,
+        audio: np.ndarray,
+        sample_rate: int,
+        device: Optional[int | str] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
+        """Play float32 mono audio via sounddevice; returns True if completed without stop."""
+        if audio.size == 0:
+            return True
+        block_size = 1024
+        offset = 0
+        with sd.OutputStream(
+            samplerate=sample_rate,
+            channels=1,
+            dtype="float32",
+            device=device,
+        ) as stream:
+            while offset < audio.size:
+                if stop_event is not None and stop_event.is_set():
+                    return False
+                end = min(offset + block_size, audio.size)
+                chunk = audio[offset:end]
+                stream.write(chunk.reshape(-1, 1))
+                offset = end
+        return True
+
+    def speak(
+        self,
+        text: str,
+        voice_spec: str = DEFAULT_VOICE,
+        length_scale: float = 1.0,
+        noise_scale: float = 0.667,
+        noise_w_scale: float = 0.8,
+        speaker_id: Optional[int] = None,
+        device: Optional[int | str] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> dict[str, object]:
+        """Synthesize text and play it back via speakers."""
+        audio, sample_rate, resolved_id = self.synthesize(
+            text=text,
+            voice_spec=voice_spec,
+            length_scale=length_scale,
+            noise_scale=noise_scale,
+            noise_w_scale=noise_w_scale,
+            speaker_id=speaker_id,
+        )
+        duration_sec = audio.size / float(sample_rate) if sample_rate > 0 else 0.0
+        completed = self.play_audio(
+            audio=audio,
+            sample_rate=sample_rate,
+            device=device,
+            stop_event=stop_event,
+        )
+        return {
+            "voice": resolved_id,
+            "sample_rate": sample_rate,
+            "duration_sec": round(duration_sec, 3),
+            "completed": completed,
+        }
+
+    def synthesize_to_wav(
+        self,
+        text: str,
+        output_path: Path,
+        voice_spec: str = DEFAULT_VOICE,
+        length_scale: float = 1.0,
+        noise_scale: float = 0.667,
+        noise_w_scale: float = 0.8,
+        speaker_id: Optional[int] = None,
+    ) -> dict[str, object]:
+        """Synthesize text and write a 16-bit PCM WAV file."""
+        audio, sample_rate, resolved_id = self.synthesize(
+            text=text,
+            voice_spec=voice_spec,
+            length_scale=length_scale,
+            noise_scale=noise_scale,
+            noise_w_scale=noise_w_scale,
+            speaker_id=speaker_id,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
+        with wave.open(str(output_path), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(sample_rate)
+            handle.writeframes(pcm16.tobytes())
+        return {
+            "voice": resolved_id,
+            "sample_rate": sample_rate,
+            "duration_sec": round(audio.size / float(sample_rate), 3),
+            "output": str(output_path),
+        }
+
+
+def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    presets = ", ".join(VOICE_PRESETS.keys())
+    parser = argparse.ArgumentParser(
+        description=(
+            "Synthesize and test Piper TTS voices for Aiona. "
+            f"Built-in voice presets: {presets}."
+        )
+    )
+    parser.add_argument(
+        "text",
+        nargs="?",
+        default=None,
+        help="Text to speak. If omitted, enters interactive TTS test prompt.",
+    )
+    parser.add_argument(
+        "-v",
+        "--voice",
+        default=DEFAULT_VOICE,
+        help=f"Piper voice preset, relative repo path, or .onnx file (default: {DEFAULT_VOICE}).",
+    )
+    parser.add_argument(
+        "--voices-dir",
+        type=Path,
+        default=DEFAULT_VOICES_DIR,
+        help=f"Directory for cached Piper voices (default: {DEFAULT_VOICES_DIR}).",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional path to save synthesized audio as a WAV file.",
+    )
+    parser.add_argument(
+        "--no-play",
+        action="store_true",
+        help="Do not play audio through the output device (useful with --output).",
+    )
+    parser.add_argument(
+        "--length-scale",
+        type=float,
+        default=1.0,
+        help="Speech duration scale (<1.0 faster, >1.0 slower; default: 1.0).",
+    )
+    parser.add_argument(
+        "--noise-scale",
+        type=float,
+        default=0.667,
+        help="Piper noise scale (default: 0.667).",
+    )
+    parser.add_argument(
+        "--noise-w-scale",
+        type=float,
+        default=0.8,
+        help="Piper phoneme duration variation scale (default: 0.8).",
+    )
+    parser.add_argument(
+        "--speaker-id",
+        type=int,
+        default=None,
+        help="Optional multi-speaker Piper voice ID.",
+    )
+    parser.add_argument(
+        "--device",
+        default=None,
+        help="Optional sounddevice output device index or name.",
+    )
+    parser.add_argument(
+        "--list-voices",
+        action="store_true",
+        help="List voice presets and locally downloaded Piper models, then exit.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = _parse_args(argv)
+    service = PiperTtsService(voices_dir=args.voices_dir)
+
+    if args.list_voices:
+        print(f"Piper voices (cache dir: {args.voices_dir}):", flush=True)
+        for item in service.list_available_voices():
+            status = "downloaded" if item["downloaded"] else "on-demand"
+            print(f"  - {item['label']}: {item['id']} [{status}]", flush=True)
+        return 0
+
+    device: Optional[int | str] = args.device
+    if isinstance(device, str) and device.strip().isdigit():
+        device = int(device.strip())
+
+    def _run_once(text: str) -> None:
+        if args.output is not None:
+            info = service.synthesize_to_wav(
+                text=text,
+                output_path=args.output,
+                voice_spec=args.voice,
+                length_scale=args.length_scale,
+                noise_scale=args.noise_scale,
+                noise_w_scale=args.noise_w_scale,
+                speaker_id=args.speaker_id,
+            )
+            print(
+                f"Saved {info['duration_sec']}s audio ({info['voice']}) -> {info['output']}",
+                flush=True,
+            )
+        if not args.no_play:
+            info = service.speak(
+                text=text,
+                voice_spec=args.voice,
+                length_scale=args.length_scale,
+                noise_scale=args.noise_scale,
+                noise_w_scale=args.noise_w_scale,
+                speaker_id=args.speaker_id,
+                device=device,
+            )
+            print(
+                f"Spoke {info['duration_sec']}s with {info['voice']}",
+                flush=True,
+            )
+
+    try:
+        if args.text is not None:
+            _run_once(args.text)
+            return 0
+
+        print(f"Interactive TTS Tester (voice={args.voice}). Enter text or Ctrl+C to quit.", flush=True)
+        while True:
+            try:
+                line = input("TTS> ").strip()
+            except EOFError:
+                break
+            if not line:
+                continue
+            if line in {"exit", "quit", ":q"}:
+                break
+            _run_once(line)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nStopped.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

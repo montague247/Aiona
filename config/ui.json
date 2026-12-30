@@ -1,0 +1,74 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "open_browser": true
+  },
+  "session": {
+    "inactivity_timeout_seconds": 300,
+    "start_in_standby": true,
+    "audio_device": null,
+    "pause_mic_during_tts": true
+  },
+  "wakeword": {
+    "model": "aiona",
+    "models_dir": "models/wakeword",
+    "threshold": 0.5,
+    "debounce_seconds": 2.0
+  },
+  "speaker": {
+    "model": "wespeaker-resnet34-lm",
+    "models_dir": "models/speaker",
+    "profiles_path": "models/speaker/profiles.json",
+    "recordings_dir": "models/speaker/recordings",
+    "threshold": 0.55,
+    "min_margin": 0.03,
+    "vad_threshold": 0.5,
+    "min_speech_seconds": 1.0,
+    "window_seconds": 3.0,
+    "hop_seconds": 1.0,
+    "min_silence_seconds": 0.45,
+    "recent_window_seconds": 20.0,
+    "enrollment_samples": 4,
+    "enrollment_min_speech_seconds": 2.5,
+    "enrollment_max_record_seconds": 12.0,
+    "enrollment_language": "mixed"
+  },
+  "stt": {
+    "model": "whisper-base",
+    "models_dir": "models/stt",
+    "language": "",
+    "language_candidates": "de,en",
+    "num_threads": 4,
+    "vad_threshold": 0.5,
+    "min_speech_seconds": 0.45,
+    "min_silence_seconds": 0.7,
+    "max_utterance_seconds": 20.0
+  },
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "model": "gpt-oss:20b",
+    "system_prompt": "You are Aiona, a helpful, friendly local voice assistant. Answer concisely in natural spoken sentences suitable for text-to-speech, matching the user's language (German or English). Avoid markdown tables or code blocks unless asked.",
+    "temperature": 0.7,
+    "timeout_seconds": 120,
+    "history_turns": 10,
+    "strip_thinking_for_tts": true
+  },
+  "tts": {
+    "voice": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+    "voices_by_language": {
+      "de": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+      "en": "en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+    },
+    "voices_dir": "models/piper_voices",
+    "length_scale": 1.0,
+    "noise_scale": 0.667,
+    "noise_w_scale": 0.8,
+    "auto_select_voice_by_language": true,
+    "play_audio": true
+  },
+  "ui": {
+    "title": "Aiona Test Console",
+    "max_log_entries": 500
+  }
+}

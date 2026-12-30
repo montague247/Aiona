@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aiona Test Console</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-orb" id="brand-orb" aria-hidden="true"></div>
+        <div>
+          <h1 id="app-title">Aiona Test Console</h1>
+          <p class="subtitle" id="sub-status">Standby · Waiting for wake word</p>
+        </div>
+      </div>
+
+      <div class="status-strip">
+        <div class="metric-pill">
+          <span class="metric-label">Mode</span>
+          <span class="mode-badge" id="mode-badge">STANDBY</span>
+        </div>
+
+        <div class="metric-pill">
+          <span class="metric-label">Standby Timer</span>
+          <span class="metric-value mono" id="inactivity-timer">--:--</span>
+        </div>
+
+        <div class="metric-pill meter-pill">
+          <span class="metric-label">Mic Input</span>
+          <div class="vu-track" aria-hidden="true">
+            <div class="vu-fill" id="mic-meter-fill"></div>
+          </div>
+          <span class="metric-value mono" id="mic-dbfs">-120 dB</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="inline-field" for="wakeword-select">
+          <span>Wakeword</span>
+          <select id="wakeword-select"></select>
+        </label>
+        <button type="button" class="btn btn-secondary" id="toggle-mode-btn">Wake Now</button>
+        <button type="button" class="btn btn-primary" id="open-register-btn">Register User</button>
+      </div>
+    </header>
+
+    <main class="workspace-grid">
+      <section class="left-column">
+        <!-- Active & Registered Speakers -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Speakers</h2>
+              <p class="card-caption" id="speaker-model-caption">Continuous identification</p>
+            </div>
+            <span class="chip" id="speaker-count-chip">0 registered</span>
+          </div>
+
+          <div class="current-speaker-panel" id="current-speaker-panel">
+            <div class="speaker-avatar" id="current-speaker-avatar">?</div>
+            <div class="speaker-meta">
+              <div class="speaker-title-row">
+                <strong id="current-speaker-name">No speaker detected yet</strong>
+                <span class="score-badge mono" id="current-speaker-score">--</span>
+              </div>
+              <p class="speaker-detail" id="current-speaker-detail">
+                Wake Aiona or speak in active mode to identify continuously.
+              </p>
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <span class="block-label">Recent Speakers</span>
+            <div class="tag-row" id="recent-speakers-list">
+              <span class="muted">No recent speech segments</span>
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <span class="block-label">Registered Profiles</span>
+            <div class="enrolled-list" id="enrolled-speakers-list">
+              <span class="muted">No profiles registered yet.</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- STT -> Ollama -> TTS Conversation -->
+        <article class="card chat-card">
+          <div class="card-header">
+            <div>
+              <h2>Voice &amp; AI Pipeline</h2>
+              <p class="card-caption">STT (Whisper) → Ollama → TTS (Piper)</p>
+            </div>
+            <div class="header-controls">
+              <span class="status-dot" id="ollama-dot" aria-hidden="true"></span>
+              <select id="ollama-model-select" aria-label="Ollama model"></select>
+              <button type="button" class="btn btn-ghost btn-sm" id="refresh-ollama-btn" title="Refresh Ollama models">Refresh</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="clear-chat-btn">Clear</button>
+            </div>
+          </div>
+
+          <div class="chat-messages" id="chat-messages" aria-live="polite">
+            <div class="empty-state">Speak after wake word or send a message below to test Ollama + TTS.</div>
+          </div>
+
+          <form class="chat-compose" id="chat-form">
+            <input
+              type="text"
+              id="chat-input"
+              placeholder="Send a manual prompt to Ollama + TTS..."
+              autocomplete="off"
+              required
+            >
+            <button type="submit" class="btn btn-primary">Send</button>
+          </form>
+        </article>
+
+        <!-- TTS Test Bench -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>TTS Test Bench</h2>
+              <p class="card-caption">Standalone Piper voice synthesis &amp; playback</p>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="tts-autoplay-toggle" checked>
+              <span>Auto-speak AI replies</span>
+            </label>
+          </div>
+
+          <div class="tts-controls-grid">
+            <label class="field">
+              <span>Voice</span>
+              <select id="tts-voice-select"></select>
+            </label>
+
+            <label class="field">
+              <span>Speed (<span class="mono" id="tts-speed-label">1.00×</span>)</span>
+              <input type="range" id="tts-speed-range" min="0.6" max="1.6" step="0.05" value="1.0">
+            </label>
+          </div>
+
+          <form class="chat-compose" id="tts-test-form">
+            <input
+              type="text"
+              id="tts-test-input"
+              value="Hallo, ich bin Aiona. Die Sprachausgabe funktioniert einwandfrei."
+              placeholder="Enter text to test Piper TTS..."
+              required
+            >
+            <button type="submit" class="btn btn-secondary">Speak</button>
+            <button type="button" class="btn btn-danger-soft" id="tts-stop-btn">Stop</button>
+          </form>
+        </article>
+      </section>
+
+      <!-- Live Debug Log -->
+      <section class="right-column">
+        <article class="card log-card">
+          <div class="card-header">
+            <div>
+              <h2>Debug Log</h2>
+              <p class="card-caption">Timestamped events across user, AI, speaker, wakeword, STT &amp; TTS</p>
+            </div>
+            <div class="header-controls">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="log-autoscroll" checked>
+                <span>Auto-scroll</span>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="clear-logs-btn">Clear</button>
+            </div>
+          </div>
+
+          <div class="log-toolbar">
+            <div class="filter-pills" id="log-filter-pills" role="group" aria-label="Filter log sources">
+              <button type="button" class="pill active" data-source="all">All</button>
+              <button type="button" class="pill" data-source="user">user</button>
+              <button type="button" class="pill" data-source="ai">ai</button>
+              <button type="button" class="pill" data-source="speaker">speaker</button>
+              <button type="button" class="pill" data-source="wakeword">wakeword</button>
+              <button type="button" class="pill" data-source="stt">stt</button>
+              <button type="button" class="pill" data-source="tts">tts</button>
+              <button type="button" class="pill" data-source="register">register</button>
+              <button type="button" class="pill" data-source="system">system</button>
+            </div>
+            <input type="search" id="log-search" placeholder="Search logs..." aria-label="Search debug logs">
+          </div>
+
+          <div class="log-stream mono" id="log-stream" aria-live="polite"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Guided Speaker Registration Modal -->
+  <dialog id="register-dialog" aria-labelledby="register-dialog-title">
+    <div class="dialog-shell">
+      <header class="dialog-header">
+        <h1 id="register-dialog-title">Register New Speaker</h1>
+        <button type="button" class="btn btn-ghost btn-sm" id="close-register-btn" aria-label="Close registration dialog">Close</button>
+      </header>
+
+      <!-- Setup form -->
+      <form id="register-setup-form" class="dialog-body">
+        <label class="field">
+          <span>Speaker Name</span>
+          <input type="text" id="reg-name-input" placeholder="e.g. Dirk" autofocus required>
+        </label>
+
+        <div class="tts-controls-grid">
+          <label class="field">
+            <span>Samples</span>
+            <select id="reg-samples-select">
+              <option value="3">3 samples (fast)</option>
+              <option value="4" selected>4 samples (recommended)</option>
+              <option value="5">5 samples (thorough)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Prompt Language</span>
+            <select id="reg-lang-select">
+              <option value="mixed" selected>Mixed (DE + EN)</option>
+              <option value="de">Deutsch</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>If Speaker Exists</span>
+          <select id="reg-collision-select">
+            <option value="append" selected>Append new voice samples</option>
+            <option value="replace">Replace existing profile</option>
+          </select>
+        </label>
+
+        <p class="dialog-error" id="reg-setup-error" hidden></p>
+
+        <footer class="dialog-footer">
+          <button type="button" class="btn btn-ghost" id="reg-cancel-setup-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Start Guided Registration</button>
+        </footer>
+      </form>
+
+      <!-- Live Guided Recording View -->
+      <div id="register-capture-view" class="dialog-body" hidden>
+        <div class="step-header">
+          <span class="chip" id="reg-step-badge">Sample 1 / 4</span>
+          <span class="mono muted" id="reg-phase-label">Ready</span>
+        </div>
+
+        <blockquote class="prompt-card" id="reg-prompt-text"></blockquote>
+
+        <div class="reg-progress-block">
+          <div class="reg-progress-labels">
+            <span>Captured Speech</span>
+            <span class="mono" id="reg-voiced-counter">0.0s / 2.5s</span>
+          </div>
+          <div class="vu-track large">
+            <div class="vu-fill accent-sage" id="reg-voiced-bar"></div>
+          </div>
+          <div class="reg-progress-labels">
+            <span>Live Microphone Level</span>
+            <span class="mono" id="reg-mic-db">-120 dB</span>
+          </div>
+          <div class="vu-track">
+            <div class="vu-fill" id="reg-mic-bar"></div>
+          </div>
+        </div>
+
+        <p class="reg-status-msg" id="reg-status-msg"></p>
+        <p class="dialog-error" id="reg-capture-error" hidden></p>
+
+        <div class="warning-box" id="reg-warning-box" hidden>
+          <p id="reg-warning-text"></p>
+          <div class="warning-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="reg-warn-retry-btn">Re-record Sample</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="reg-warn-keep-btn">Keep Anyway</button>
+          </div>
+        </div>
+
+        <footer class="dialog-footer">
+          <button type="button" class="btn btn-danger-soft" id="reg-abort-btn">Cancel Registration</button>
+          <button type="button" class="btn btn-primary" id="reg-record-btn">Record Sample</button>
+        </footer>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
