@@ -63,5 +63,6 @@ __pycache__/
 .pytest_cache/
 
 # Ignore some model files
-models/piper_voices/.cache/
+models/piper_voices/
 models/training/
+models/speaker/

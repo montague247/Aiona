@@ -42,7 +42,8 @@ python -m pip install --upgrade \
     scikit-learn \
     requests \
     tqdm \
-    sounddevice
+    sounddevice \
+    sherpa-onnx
 
 "$script_dir/Charon/update_dev.sh" Aiona
 
@@ -53,6 +54,7 @@ import numpy
 import sounddevice
 import onnxruntime
 import openwakeword
+import sherpa_onnx
 
 print(f"Python version: {platform.python_version()}")
 print(f"Architecture: {platform.machine()}")
@@ -60,4 +62,5 @@ print(f"NumPy version: {numpy.__version__}")
 print(f"Sounddevice version: {sounddevice.__version__}")
 print(f"ONNX Runtime version: {onnxruntime.__version__}")
 print(f"OpenWakeWord version: {version('openwakeword')}")
+print(f"Sherpa-ONNX version: {sherpa_onnx.__version__}")
 PY

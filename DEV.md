@@ -13,17 +13,26 @@ Aiona/
 │   ├── Aiona.Core/              # Core .NET library
 │   └── Aiona.Console/           # .NET console application
 ├── services/
-│   └── wakeword/
+│   ├── wakeword/
+│   │   ├── __init__.py
+│   │   ├── __main__.py          # Entry point for `python -m wakeword`
+│   │   ├── train_model.py       # Config-driven openWakeWord ONNX trainer
+│   │   └── test_model.py        # Interactive / CLI wake-word microphone tester
+│   └── speaker/
 │       ├── __init__.py
-│       ├── __main__.py          # Entry point for `python -m wakeword`
-│       ├── train_model.py       # Config-driven openWakeWord ONNX trainer
-│       └── test_model.py        # Interactive / CLI wake-word microphone tester
+│       ├── __main__.py          # Entry point for `python -m speaker`
+│       ├── common.py            # Speaker ONNX models, Silero VAD, and profile store
+│       ├── register_speaker.py  # Guided voice enrollment & profile management CLI
+│       └── identify_speaker.py  # Continuous microphone / WAV speaker identifier
 ├── models/
 │   ├── wakeword/                # Pre-trained & custom .onnx wake-word models (e.g. aiona.onnx)
+│   ├── speaker/                 # Downloaded speaker ONNX models, profiles.json & clips (gitignored)
 │   ├── piper_voices/            # Cached Piper TTS voices (downloaded on demand)
 │   └── training/                # Cached RIR, ESC-50 noise, and FP validation datasets (gitignored)
 ├── scripts/
-│   └── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
+│   ├── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
+│   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register_speaker.py
+│   └── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify_speaker.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
 ├── Charon/                      # Shared submodule (scripts/activate_env.sh, update_dev.sh)
@@ -168,6 +177,54 @@ PYTHONPATH=services python -m wakeword -m models/wakeword/aiona.onnx
 - `--debounce`: Minimum seconds between repeated detections (default: `2.0`).
 - `--device`: Optional `sounddevice` input device index or name.
 - `--continuous`: Keep listening after an activation instead of exiting on the first match.
+
+---
+
+## Speaker Registration & Continuous Identification
+
+The [services/speaker](services/speaker) package provides text-independent speaker enrollment and continuous real-time identification powered by `sherpa-onnx` ONNX speaker embeddings and Silero VAD (`models/speaker/`).
+
+### Registering a Speaker
+
+Use [scripts/register_speaker.sh](scripts/register_speaker.sh) to launch the guided enrollment wizard (activates `.venv`, ensures `sherpa-onnx` & audio dependencies are installed, downloads the default `wespeaker-resnet34-lm` ONNX model if needed, and walks you through recording calibration speech samples):
+
+```bash
+# Interactive guided registration (prompts for name and 4 speech samples)
+./scripts/register_speaker.sh
+
+# Pre-specify speaker name, prompt language (mixed/de/en), and sample count
+./scripts/register_speaker.sh "Dirk" --language de --samples 4
+
+# Non-interactive enrollment from existing WAV files
+./scripts/register_speaker.sh "Alice" --from-files clip1.wav clip2.wav
+
+# List, recompute for another embedding model, or remove registered speakers
+./scripts/register_speaker.sh --list
+./scripts/register_speaker.sh --recompute --model 3dspeaker-campplus
+./scripts/register_speaker.sh --remove "Alice"
+```
+
+Registered voice embeddings and 16 kHz enrollment clips are stored locally under `models/speaker/` (`profiles.json` and `recordings/`), which is gitignored. Saving the enrollment clips allows seamless model switching or `--recompute` across built-in presets (`wespeaker-resnet34-lm`, `3dspeaker-campplus`, `3dspeaker-eres2net`, `wespeaker-cam++`, `nemo-titanet-small`, `nemo-titanet-large`, `wespeaker-resnet293-lm`, or any custom `.onnx` path).
+
+### Identifying Speakers Continuously
+
+Use [scripts/identify_speaker.sh](scripts/identify_speaker.sh) to listen continuously on the microphone and print live interim (`[LIVE]`) and completed utterance (`[FINAL]`) speaker matches with cosine similarity scores and second-best margins:
+
+```bash
+# Continuous live microphone speaker identification
+./scripts/identify_speaker.sh
+
+# Tune similarity threshold, margin, or select a different model / audio device
+./scripts/identify_speaker.sh --threshold 0.55 --min-margin 0.03 --model wespeaker-resnet34-lm
+./scripts/identify_speaker.sh --list-devices
+
+# Test identification on a recorded WAV file or output structured JSON lines
+./scripts/identify_speaker.sh --audio-file path/to/sample.wav
+./scripts/identify_speaker.sh --json
+
+# Or invoke directly via Python inside the activated environment
+PYTHONPATH=services python -m speaker identify --threshold 0.55
+```
 
 ---
 
