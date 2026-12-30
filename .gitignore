@@ -61,9 +61,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.venv*/
 
 # Ignore some model files
 models/piper_voices/
 models/training/
 models/speaker/
 models/stt/
+models/chatterbox/

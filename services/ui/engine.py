@@ -221,7 +221,12 @@ class AionaUiEngine:
         self._ollama_model = config.ollama.model
         self._ollama_error: Optional[str] = None
 
-        self._tts = PiperTtsService(voices_dir=config.tts.voices_dir)
+        self._tts = PiperTtsService(
+            voices_dir=config.tts.voices_dir,
+            chatterbox_venv=config.tts.chatterbox_venv,
+            chatterbox_cache_dir=config.tts.chatterbox_cache_dir,
+            chatterbox_device=config.tts.chatterbox_device,
+        )
         self._tts_voice = config.tts.voice
         self._tts_voice_pinned = False
         self._tts_length_scale = config.tts.length_scale
@@ -318,6 +323,7 @@ class AionaUiEngine:
         for thread in (self._audio_thread, self._turn_thread, self._timer_thread):
             if thread is not None and thread.is_alive():
                 thread.join(timeout=2.0)
+        self._tts.close()
 
     def _init_wakeword(self, model_name: str) -> None:
         paths = download_wake_word_models(model_name, self.config.wakeword.models_dir)
@@ -938,6 +944,10 @@ class AionaUiEngine:
                 device=device,
                 stop_event=self._tts_stop_event,
                 on_audio_chunk=self._on_tts_audio_chunk,
+                audio_prompt_path=self.config.tts.chatterbox_audio_prompt,
+                exaggeration=self.config.tts.chatterbox_exaggeration,
+                cfg_weight=self.config.tts.chatterbox_cfg_weight,
+                temperature=self.config.tts.chatterbox_temperature,
             )
             status_word = "Spoke" if info["completed"] else "Stopped early"
             self.add_log(

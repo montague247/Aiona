@@ -28,7 +28,9 @@ Aiona/
 │   ├── tts/
 │   │   ├── __init__.py
 │   │   ├── __main__.py          # Entry point for `python -m tts`
-│   │   └── speak.py             # Reusable Piper TTS synthesizer, player & CLI tester
+│   │   ├── speak.py             # Unified Piper + Chatterbox Multilingual V3 TTS service & CLI
+│   │   ├── chatterbox_client.py # Subprocess bridge to isolated .venv_chatterbox
+│   │   └── chatterbox_worker.py # Persistent Chatterbox Multilingual V3 worker process
 │   └── ui/
 │       ├── __init__.py
 │       ├── __main__.py          # Entry point for `python -m ui`
@@ -45,12 +47,14 @@ Aiona/
 │   ├── speaker/                 # Downloaded speaker ONNX models, profiles.json & clips (gitignored)
 │   ├── stt/                     # Downloaded sherpa-onnx Whisper STT models (gitignored)
 │   ├── piper_voices/            # Cached Piper TTS voices (downloaded on demand, gitignored)
+│   ├── chatterbox/              # Cached Chatterbox Multilingual V3 checkpoints (gitignored)
 │   └── training/                # Cached RIR, ESC-50 noise, and FP validation datasets (gitignored)
 ├── scripts/
 │   ├── train_model.sh           # Activates .venv, installs training deps, runs train_model.py
 │   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register.py
 │   ├── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify.py
 │   ├── tts.sh                   # Activates .venv, ensures TTS deps, runs speak.py
+│   ├── install_chatterbox.sh    # Installs isolated .venv_chatterbox (torch 2.6 + Chatterbox v3)
 │   └── ui.sh                    # Activates .venv, ensures UI deps, runs services/ui/app.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
@@ -247,21 +251,30 @@ PYTHONPATH=services python -m speaker identify --threshold 0.55
 
 ---
 
-## TTS Testing Service
+## TTS Testing Service (Piper & Chatterbox Multilingual V3)
 
-Use [scripts/tts.sh](scripts/tts.sh) (wrapping [services/tts/speak.py](services/tts/speak.py)) to test Piper TTS synthesis and audio playback standalone:
+Use [scripts/tts.sh](scripts/tts.sh) (wrapping [services/tts/speak.py](services/tts/speak.py)) to test either **Piper** voices or **Chatterbox Multilingual V3** (`t3_model="v3"`, 23 languages + optional voice-cloning reference WAV):
 
 ```bash
-# List available presets & locally cached voices
+# List available Piper & Chatterbox V3 presets and download status
 ./scripts/tts.sh --list-voices
 
-# Speak text aloud (downloads voice on demand into models/piper_voices/)
+# Speak text aloud with Piper (downloads voice on demand into models/piper_voices/)
 ./scripts/tts.sh "Hallo, ich bin Aiona." --voice de-thorsten
+
+# Optional one-time setup for Chatterbox Multilingual V3 in isolated .venv_chatterbox
+./scripts/install_chatterbox.sh
+
+# Speak or synthesize WAV using Chatterbox Multilingual V3
+./scripts/tts.sh "Hallo, ich spreche jetzt mit Chatterbox V3." --voice chatterbox-v3:de
+./scripts/tts.sh "Hello from Chatterbox V3." --voice chatterbox-v3:en --prompt-wav models/speaker/recordings/dirk/sample_001.wav -o /tmp/cb.wav --no-play
 
 # Synthesize to a WAV file without playback, or enter interactive mode
 ./scripts/tts.sh "Testing English voice output." --voice en-lessac -o /tmp/test.wav --no-play
 ./scripts/tts.sh
 ```
+
+Chatterbox Multilingual V3 can also be selected directly in the Web/PySide6 UI voice selector (`Chatterbox Multilingual V3 (German)` / `chatterbox-v3:de`, etc.) or configured as default in [config/ui.json](config/ui.json).
 
 ---
 

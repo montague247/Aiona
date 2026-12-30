@@ -22,6 +22,19 @@ try:
 except ImportError:  # pragma: no cover
     from piper import PiperVoice, SynthesisConfig  # type: ignore[no-redef]
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tts.chatterbox_client import (
+    CHATTERBOX_SUPPORTED_LANGUAGES,
+    DEFAULT_CHATTERBOX_CACHE,
+    DEFAULT_CHATTERBOX_VENV,
+    ChatterboxWorkerClient,
+    is_chatterbox_installed,
+    is_chatterbox_v3_cached,
+    parse_chatterbox_voice_spec,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_VOICES_DIR = REPO_ROOT / "models" / "piper_voices"
 PIPER_VOICES_REPO = "rhasspy/piper-voices"
@@ -40,6 +53,7 @@ VOICE_PRESETS: dict[str, str] = {
     "en-cori": "en/en_GB/cori/medium/en_GB-cori-medium.onnx",
 }
 DEFAULT_VOICE = VOICE_PRESETS["de-thorsten"]
+CHATTERBOX_UI_LANGUAGES = ("de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "zh")
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _MARKDOWN_DECOR_RE = re.compile(r"[`*_#]+")
@@ -75,15 +89,46 @@ def _normalize_phonemes_for_voice(
 
 
 class PiperTtsService:
-    """Thread-safe Piper TTS synthesizer and audio playback helper."""
+    """Thread-safe Piper & Chatterbox Multilingual V3 TTS synthesizer and audio player."""
 
-    def __init__(self, voices_dir: Path = DEFAULT_VOICES_DIR) -> None:
+    def __init__(
+        self,
+        voices_dir: Path = DEFAULT_VOICES_DIR,
+        chatterbox_venv: Path = DEFAULT_CHATTERBOX_VENV,
+        chatterbox_cache_dir: Path = DEFAULT_CHATTERBOX_CACHE,
+        chatterbox_device: str = "auto",
+    ) -> None:
         self.voices_dir = voices_dir
+        self.chatterbox_venv = chatterbox_venv
+        self.chatterbox_cache_dir = chatterbox_cache_dir
+        self.chatterbox_device = chatterbox_device
         self._lock = threading.Lock()
         self._voice_cache: dict[Path, PiperVoice] = {}
+        self._chatterbox_clients: dict[str, ChatterboxWorkerClient] = {}
+
+    def close(self) -> None:
+        """Shut down any warm Chatterbox worker subprocesses."""
+        with self._lock:
+            clients = list(self._chatterbox_clients.values())
+            self._chatterbox_clients.clear()
+        for client in clients:
+            client.close()
+
+    def _get_chatterbox_client(self, t3_model: str = "v3") -> ChatterboxWorkerClient:
+        with self._lock:
+            client = self._chatterbox_clients.get(t3_model)
+            if client is None:
+                client = ChatterboxWorkerClient(
+                    venv_dir=self.chatterbox_venv,
+                    cache_dir=self.chatterbox_cache_dir,
+                    device=self.chatterbox_device,
+                    t3_model=t3_model,
+                )
+                self._chatterbox_clients[t3_model] = client
+            return client
 
     def list_available_voices(self) -> list[dict[str, str | bool]]:
-        """Return built-in presets and locally cached Piper .onnx voices."""
+        """Return built-in Piper/Chatterbox presets and locally cached Piper .onnx voices."""
         entries: dict[str, dict[str, str | bool]] = {}
 
         if self.voices_dir.is_dir():
@@ -107,6 +152,19 @@ class PiperTtsService:
                     "label": f"{preset_name} ({Path(rel_path).stem})",
                     "downloaded": downloaded,
                 }
+
+        cb_ready = is_chatterbox_installed(self.chatterbox_venv) and is_chatterbox_v3_cached(
+            self.chatterbox_cache_dir
+        )
+        for lang_code in CHATTERBOX_UI_LANGUAGES:
+            lang_name = CHATTERBOX_SUPPORTED_LANGUAGES.get(lang_code, lang_code.upper())
+            voice_id = f"chatterbox-v3:{lang_code}"
+            entries[voice_id] = {
+                "id": voice_id,
+                "preset": voice_id,
+                "label": f"Chatterbox Multilingual V3 ({lang_name})",
+                "downloaded": cb_ready,
+            }
 
         return list(entries.values())
 
@@ -166,11 +224,29 @@ class PiperTtsService:
         noise_scale: float = 0.667,
         noise_w_scale: float = 0.8,
         speaker_id: Optional[int] = None,
+        audio_prompt_path: Optional[Path | str] = None,
+        exaggeration: float = 0.5,
+        cfg_weight: float = 0.5,
+        temperature: float = 0.8,
     ) -> tuple[np.ndarray, int, str]:
         """Synthesize text into (float32 mono audio in [-1, 1], sample_rate, resolved_voice)."""
         speak_text = clean_text_for_speech(text, strip_thinking=False)
         if not speak_text:
             raise ValueError("Cannot synthesize empty text.")
+
+        cb_spec = parse_chatterbox_voice_spec(voice_spec)
+        if cb_spec is not None:
+            t3_model, lang_id = cb_spec
+            client = self._get_chatterbox_client(t3_model=t3_model)
+            audio, sample_rate = client.synthesize(
+                text=speak_text,
+                language_id=lang_id,
+                audio_prompt_path=audio_prompt_path,
+                exaggeration=exaggeration,
+                cfg_weight=cfg_weight,
+                temperature=temperature,
+            )
+            return audio, sample_rate, f"chatterbox-{t3_model}:{lang_id}"
 
         resolved_id, voice = self.load_voice(voice_spec)
         syn_config = SynthesisConfig(
@@ -263,6 +339,10 @@ class PiperTtsService:
         device: Optional[int | str] = None,
         stop_event: Optional[threading.Event] = None,
         on_audio_chunk: Optional[Callable[[np.ndarray, int], None]] = None,
+        audio_prompt_path: Optional[Path | str] = None,
+        exaggeration: float = 0.5,
+        cfg_weight: float = 0.5,
+        temperature: float = 0.8,
     ) -> dict[str, object]:
         """Synthesize text and play it back via speakers."""
         audio, sample_rate, resolved_id = self.synthesize(
@@ -272,6 +352,10 @@ class PiperTtsService:
             noise_scale=noise_scale,
             noise_w_scale=noise_w_scale,
             speaker_id=speaker_id,
+            audio_prompt_path=audio_prompt_path,
+            exaggeration=exaggeration,
+            cfg_weight=cfg_weight,
+            temperature=temperature,
         )
         duration_sec = audio.size / float(sample_rate) if sample_rate > 0 else 0.0
         completed = self.play_audio(
@@ -297,6 +381,10 @@ class PiperTtsService:
         noise_scale: float = 0.667,
         noise_w_scale: float = 0.8,
         speaker_id: Optional[int] = None,
+        audio_prompt_path: Optional[Path | str] = None,
+        exaggeration: float = 0.5,
+        cfg_weight: float = 0.5,
+        temperature: float = 0.8,
     ) -> dict[str, object]:
         """Synthesize text and write a 16-bit PCM WAV file."""
         audio, sample_rate, resolved_id = self.synthesize(
@@ -306,6 +394,10 @@ class PiperTtsService:
             noise_scale=noise_scale,
             noise_w_scale=noise_w_scale,
             speaker_id=speaker_id,
+            audio_prompt_path=audio_prompt_path,
+            exaggeration=exaggeration,
+            cfg_weight=cfg_weight,
+            temperature=temperature,
         )
         output_path.parent.mkdir(parents=True, exist_ok=True)
         pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
@@ -323,10 +415,10 @@ class PiperTtsService:
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
-    presets = ", ".join(VOICE_PRESETS.keys())
+    presets = ", ".join(list(VOICE_PRESETS.keys()) + [f"chatterbox-v3:{l}" for l in ("de", "en")])
     parser = argparse.ArgumentParser(
         description=(
-            "Synthesize and test Piper TTS voices for Aiona. "
+            "Synthesize and test Piper and Chatterbox Multilingual V3 TTS voices for Aiona. "
             f"Built-in voice presets: {presets}."
         )
     )
@@ -340,13 +432,58 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "-v",
         "--voice",
         default=DEFAULT_VOICE,
-        help=f"Piper voice preset, relative repo path, or .onnx file (default: {DEFAULT_VOICE}).",
+        help=(
+            "Voice preset/path: Piper preset/path or 'chatterbox-v3:<lang>' "
+            f"(default: {DEFAULT_VOICE})."
+        ),
     )
     parser.add_argument(
         "--voices-dir",
         type=Path,
         default=DEFAULT_VOICES_DIR,
         help=f"Directory for cached Piper voices (default: {DEFAULT_VOICES_DIR}).",
+    )
+    parser.add_argument(
+        "--chatterbox-venv",
+        type=Path,
+        default=DEFAULT_CHATTERBOX_VENV,
+        help=f"Isolated Chatterbox virtual environment (default: {DEFAULT_CHATTERBOX_VENV}).",
+    )
+    parser.add_argument(
+        "--chatterbox-cache-dir",
+        type=Path,
+        default=DEFAULT_CHATTERBOX_CACHE,
+        help=f"Hugging Face cache directory for Chatterbox (default: {DEFAULT_CHATTERBOX_CACHE}).",
+    )
+    parser.add_argument(
+        "--chatterbox-device",
+        default="auto",
+        choices=("auto", "mps", "cuda", "cpu"),
+        help="Execution device for Chatterbox Multilingual V3 (default: auto).",
+    )
+    parser.add_argument(
+        "--prompt-wav",
+        type=Path,
+        default=None,
+        help="Optional reference voice WAV path for Chatterbox zero-shot voice cloning.",
+    )
+    parser.add_argument(
+        "--exaggeration",
+        type=float,
+        default=0.5,
+        help="Chatterbox emotion exaggeration control (default: 0.5).",
+    )
+    parser.add_argument(
+        "--cfg-weight",
+        type=float,
+        default=0.5,
+        help="Chatterbox CFG guidance weight (default: 0.5).",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=0.8,
+        help="Chatterbox sampling temperature (default: 0.8).",
     )
     parser.add_argument(
         "-o",
@@ -399,10 +536,15 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = _parse_args(argv)
-    service = PiperTtsService(voices_dir=args.voices_dir)
+    service = PiperTtsService(
+        voices_dir=args.voices_dir,
+        chatterbox_venv=args.chatterbox_venv,
+        chatterbox_cache_dir=args.chatterbox_cache_dir,
+        chatterbox_device=args.chatterbox_device,
+    )
 
     if args.list_voices:
-        print(f"Piper voices (cache dir: {args.voices_dir}):", flush=True)
+        print(f"Available TTS voices (Piper: {args.voices_dir}, Chatterbox: {args.chatterbox_cache_dir}):", flush=True)
         for item in service.list_available_voices():
             status = "downloaded" if item["downloaded"] else "on-demand"
             print(f"  - {item['label']}: {item['id']} [{status}]", flush=True)
@@ -422,6 +564,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 noise_scale=args.noise_scale,
                 noise_w_scale=args.noise_w_scale,
                 speaker_id=args.speaker_id,
+                audio_prompt_path=args.prompt_wav,
+                exaggeration=args.exaggeration,
+                cfg_weight=args.cfg_weight,
+                temperature=args.temperature,
             )
             print(
                 f"Saved {info['duration_sec']}s audio ({info['voice']}) -> {info['output']}",
@@ -436,6 +582,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 noise_w_scale=args.noise_w_scale,
                 speaker_id=args.speaker_id,
                 device=device,
+                audio_prompt_path=args.prompt_wav,
+                exaggeration=args.exaggeration,
+                cfg_weight=args.cfg_weight,
+                temperature=args.temperature,
             )
             print(
                 f"Spoke {info['duration_sec']}s with {info['voice']}",
@@ -458,11 +608,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             if line in {"exit", "quit", ":q"}:
                 break
             _run_once(line)
-    except (ValueError, FileNotFoundError) as exc:
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("\nStopped.", flush=True)
+    finally:
+        service.close()
     return 0
 
 

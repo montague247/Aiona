@@ -103,6 +103,13 @@ class TtsConfig:
     length_scale: float = 1.0
     noise_scale: float = 0.667
     noise_w_scale: float = 0.8
+    chatterbox_venv: Path = REPO_ROOT / ".venv_chatterbox"
+    chatterbox_cache_dir: Path = REPO_ROOT / "models" / "chatterbox"
+    chatterbox_device: str = "auto"
+    chatterbox_exaggeration: float = 0.5
+    chatterbox_cfg_weight: float = 0.5
+    chatterbox_temperature: float = 0.8
+    chatterbox_audio_prompt: Optional[Path] = None
     auto_select_voice_by_language: bool = True
     play_audio: bool = True
 
@@ -234,6 +241,17 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             length_scale=float(tts.get("length_scale", 1.0)),
             noise_scale=float(tts.get("noise_scale", 0.667)),
             noise_w_scale=float(tts.get("noise_w_scale", 0.8)),
+            chatterbox_venv=resolve_repo_path(tts.get("chatterbox_venv", ".venv_chatterbox")),
+            chatterbox_cache_dir=resolve_repo_path(tts.get("chatterbox_cache_dir", "models/chatterbox")),
+            chatterbox_device=str(tts.get("chatterbox_device", "auto")),
+            chatterbox_exaggeration=float(tts.get("chatterbox_exaggeration", 0.5)),
+            chatterbox_cfg_weight=float(tts.get("chatterbox_cfg_weight", 0.5)),
+            chatterbox_temperature=float(tts.get("chatterbox_temperature", 0.8)),
+            chatterbox_audio_prompt=(
+                resolve_repo_path(tts["chatterbox_audio_prompt"])
+                if tts.get("chatterbox_audio_prompt")
+                else None
+            ),
             auto_select_voice_by_language=bool(tts.get("auto_select_voice_by_language", True)),
             play_audio=bool(tts.get("play_audio", True)),
         ),
