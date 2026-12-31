@@ -50,6 +50,14 @@
     settingsWakewordChip: document.getElementById('settings-wakeword-chip'),
     settingsOllamaChip: document.getElementById('settings-ollama-chip'),
     settingsTtsChip: document.getElementById('settings-tts-chip'),
+    cbPromptScope: document.getElementById('cb-prompt-scope'),
+    cbPromptSelect: document.getElementById('cb-prompt-select'),
+    cbExagRange: document.getElementById('cb-exag-range'),
+    cbExagLabel: document.getElementById('cb-exag-label'),
+    cbCfgRange: document.getElementById('cb-cfg-range'),
+    cbCfgLabel: document.getElementById('cb-cfg-label'),
+    cbTempRange: document.getElementById('cb-temp-range'),
+    cbTempLabel: document.getElementById('cb-temp-label'),
 
     debugLogDetails: document.getElementById('debug-log-details'),
     logCountChip: document.getElementById('log-count-chip'),
@@ -515,6 +523,40 @@
       (v) => v.id,
       (v) => `${v.label}${v.downloaded ? ' ✓' : ''}`
     );
+
+    if (el.cbPromptSelect) {
+      const scope = el.cbPromptScope ? el.cbPromptScope.value : 'global';
+      const byLang = tts.chatterbox_audio_prompts_by_language || {};
+      const baseOpts = tts.chatterbox_prompt_options || [{ id: 'auto', label: 'Auto (Clean Female)' }];
+      const scopedOpts = scope === 'global'
+        ? baseOpts
+        : [{ id: 'inherit', label: 'Inherit Global Setting' }, ...baseOpts];
+      const currentPrompt = scope === 'global'
+        ? (tts.chatterbox_audio_prompt || 'auto')
+        : (byLang[scope] || 'inherit');
+      syncSelectOptions(
+        el.cbPromptSelect,
+        scopedOpts,
+        currentPrompt,
+        (o) => o.id,
+        (o) => o.label
+      );
+    }
+    if (el.cbExagRange && document.activeElement !== el.cbExagRange) {
+      const ex = Number(tts.chatterbox_exaggeration ?? 0.5);
+      el.cbExagRange.value = String(ex);
+      if (el.cbExagLabel) el.cbExagLabel.textContent = ex.toFixed(2);
+    }
+    if (el.cbCfgRange && document.activeElement !== el.cbCfgRange) {
+      const cfg = Number(tts.chatterbox_cfg_weight ?? 0.5);
+      el.cbCfgRange.value = String(cfg);
+      if (el.cbCfgLabel) el.cbCfgLabel.textContent = cfg.toFixed(2);
+    }
+    if (el.cbTempRange && document.activeElement !== el.cbTempRange) {
+      const tmp = Number(tts.chatterbox_temperature ?? 0.8);
+      el.cbTempRange.value = String(tmp);
+      if (el.cbTempLabel) el.cbTempLabel.textContent = tmp.toFixed(2);
+    }
   }
 
   function renderLogs(state) {
@@ -673,6 +715,51 @@
   el.ttsAutoplayToggle.addEventListener('change', () => {
     apiPost('/api/tts/settings', { play_audio: el.ttsAutoplayToggle.checked }).catch((err) => alert(err.message));
   });
+
+  if (el.cbPromptScope) {
+    el.cbPromptScope.addEventListener('change', () => {
+      if (latestState) renderChatAndTts(latestState);
+    });
+  }
+  if (el.cbPromptSelect) {
+    el.cbPromptSelect.addEventListener('change', () => {
+      const scope = el.cbPromptScope ? el.cbPromptScope.value : 'global';
+      apiPost('/api/tts/settings', {
+        chatterbox_prompt_lang: scope,
+        chatterbox_audio_prompt: el.cbPromptSelect.value,
+      }).catch((err) => alert(err.message));
+    });
+  }
+  if (el.cbExagRange) {
+    el.cbExagRange.addEventListener('input', () => {
+      if (el.cbExagLabel) el.cbExagLabel.textContent = Number(el.cbExagRange.value).toFixed(2);
+    });
+    el.cbExagRange.addEventListener('change', () => {
+      apiPost('/api/tts/settings', {
+        chatterbox_exaggeration: Number(el.cbExagRange.value),
+      }).catch((err) => alert(err.message));
+    });
+  }
+  if (el.cbCfgRange) {
+    el.cbCfgRange.addEventListener('input', () => {
+      if (el.cbCfgLabel) el.cbCfgLabel.textContent = Number(el.cbCfgRange.value).toFixed(2);
+    });
+    el.cbCfgRange.addEventListener('change', () => {
+      apiPost('/api/tts/settings', {
+        chatterbox_cfg_weight: Number(el.cbCfgRange.value),
+      }).catch((err) => alert(err.message));
+    });
+  }
+  if (el.cbTempRange) {
+    el.cbTempRange.addEventListener('input', () => {
+      if (el.cbTempLabel) el.cbTempLabel.textContent = Number(el.cbTempRange.value).toFixed(2);
+    });
+    el.cbTempRange.addEventListener('change', () => {
+      apiPost('/api/tts/settings', {
+        chatterbox_temperature: Number(el.cbTempRange.value),
+      }).catch((err) => alert(err.message));
+    });
+  }
 
   el.ttsTestForm.addEventListener('submit', (e) => {
     e.preventDefault();

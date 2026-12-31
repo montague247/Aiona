@@ -121,7 +121,8 @@ class TtsConfig:
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg_weight: float = 0.5
     chatterbox_temperature: float = 0.8
-    chatterbox_audio_prompt: Optional[Path] = None
+    chatterbox_audio_prompt: Optional[str] = None
+    chatterbox_audio_prompts_by_language: dict[str, str] = field(default_factory=dict)
     auto_select_voice_by_language: bool = True
     play_audio: bool = True
 
@@ -190,6 +191,27 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
         if isinstance(raw_lang_voices, dict)
         else dict(default_lang_voices)
     )
+
+    def _norm_cb_prompt(raw_val: Any, allow_auto: bool = False) -> Optional[str]:
+        if raw_val is None:
+            return None
+        text = str(raw_val).strip()
+        if not text:
+            return None
+        lower = text.lower()
+        if lower == "auto":
+            return "auto" if allow_auto else None
+        if lower in {"builtin", "none"} or lower.startswith("preset:"):
+            return lower
+        return str(resolve_repo_path(text))
+
+    raw_cb_prompts = tts.get("chatterbox_audio_prompts_by_language")
+    cb_prompts_by_lang: dict[str, str] = {}
+    if isinstance(raw_cb_prompts, dict):
+        for lang_k, prompt_v in raw_cb_prompts.items():
+            norm_p = _norm_cb_prompt(prompt_v, allow_auto=True)
+            if norm_p:
+                cb_prompts_by_lang[str(lang_k).strip().lower()] = norm_p
 
     raw_langs = asst.get("languages")
     langs_tuple = (
@@ -281,11 +303,8 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             chatterbox_exaggeration=float(tts.get("chatterbox_exaggeration", 0.5)),
             chatterbox_cfg_weight=float(tts.get("chatterbox_cfg_weight", 0.5)),
             chatterbox_temperature=float(tts.get("chatterbox_temperature", 0.8)),
-            chatterbox_audio_prompt=(
-                resolve_repo_path(tts["chatterbox_audio_prompt"])
-                if tts.get("chatterbox_audio_prompt")
-                else None
-            ),
+            chatterbox_audio_prompt=_norm_cb_prompt(tts.get("chatterbox_audio_prompt")),
+            chatterbox_audio_prompts_by_language=cb_prompts_by_lang,
             auto_select_voice_by_language=bool(tts.get("auto_select_voice_by_language", True)),
             play_audio=bool(tts.get("play_audio", True)),
         ),

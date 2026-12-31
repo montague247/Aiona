@@ -133,6 +133,11 @@ def create_http_server(
                         length_scale=body.get("length_scale"),
                         play_audio=body.get("play_audio"),
                         pinned=body.get("pinned"),
+                        chatterbox_audio_prompt=body.get("chatterbox_audio_prompt"),
+                        chatterbox_prompt_lang=body.get("chatterbox_prompt_lang"),
+                        chatterbox_exaggeration=body.get("chatterbox_exaggeration"),
+                        chatterbox_cfg_weight=body.get("chatterbox_cfg_weight"),
+                        chatterbox_temperature=body.get("chatterbox_temperature"),
                     )
                 elif parsed.path == "/api/ollama/model":
                     state = engine.set_ollama_model(str(body.get("model", "")))

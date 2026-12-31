@@ -56,6 +56,7 @@ from tts.speak import (
     adapt_voice_for_language,
     infer_voice_language,
 )
+from tts.chatterbox_engine import parse_chatterbox_voice_spec
 from ui.config import UiConfig, save_ui_config_updates
 from ui.ollama_client import OllamaClient
 from ui.stt import WhisperSttEngine
@@ -323,6 +324,13 @@ class AionaUiEngine:
         self._tts_voice_pinned = False
         self._tts_length_scale = config.tts.length_scale
         self._tts_play_enabled = config.tts.play_audio
+        self._chatterbox_audio_prompt: Optional[str] = config.tts.chatterbox_audio_prompt
+        self._chatterbox_prompts_by_lang: dict[str, str] = dict(
+            config.tts.chatterbox_audio_prompts_by_language
+        )
+        self._chatterbox_exaggeration = config.tts.chatterbox_exaggeration
+        self._chatterbox_cfg_weight = config.tts.chatterbox_cfg_weight
+        self._chatterbox_temperature = config.tts.chatterbox_temperature
         self._tts_voices = self._tts.list_available_voices()
         self._output_level = 0.0
         self._output_dbfs = -120.0
@@ -682,6 +690,12 @@ class AionaUiEngine:
                     "output_dbfs": round(self._output_dbfs, 1),
                     "output_bands": [round(float(x), 3) for x in self._output_bands],
                     "voices": list(self._tts_voices),
+                    "chatterbox_audio_prompt": self._chatterbox_audio_prompt or "auto",
+                    "chatterbox_audio_prompts_by_language": dict(self._chatterbox_prompts_by_lang),
+                    "chatterbox_prompt_options": self._tts.list_chatterbox_prompt_options(),
+                    "chatterbox_exaggeration": round(self._chatterbox_exaggeration, 2),
+                    "chatterbox_cfg_weight": round(self._chatterbox_cfg_weight, 2),
+                    "chatterbox_temperature": round(self._chatterbox_temperature, 2),
                 },
                 "registration": dict(self._reg_state),
                 "messages": list(self._messages),
@@ -746,8 +760,13 @@ class AionaUiEngine:
         length_scale: Optional[float] = None,
         play_audio: Optional[bool] = None,
         pinned: Optional[bool] = None,
+        chatterbox_audio_prompt: Optional[str] = None,
+        chatterbox_prompt_lang: Optional[str] = None,
+        chatterbox_exaggeration: Optional[float] = None,
+        chatterbox_cfg_weight: Optional[float] = None,
+        chatterbox_temperature: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Update and persist active TTS playback/voice settings."""
+        """Update and persist active TTS and Chatterbox synthesis settings."""
         tts_updates: dict[str, Any] = {}
         with self._lock:
             if voice is not None:
@@ -761,6 +780,30 @@ class AionaUiEngine:
                 tts_updates["play_audio"] = self._tts_play_enabled
             if pinned is not None:
                 self._tts_voice_pinned = bool(pinned)
+            if chatterbox_audio_prompt is not None:
+                val = str(chatterbox_audio_prompt).strip()
+                norm_val = None if val.lower() in {"", "auto", "inherit"} else val
+                lang_key = (chatterbox_prompt_lang or "").strip().lower()
+                if lang_key and lang_key != "global":
+                    if norm_val is None and val.lower() == "inherit":
+                        self._chatterbox_prompts_by_lang.pop(lang_key, None)
+                    else:
+                        self._chatterbox_prompts_by_lang[lang_key] = val.lower() if val.lower() in {"auto", "builtin"} or val.lower().startswith("preset:") else val
+                    tts_updates["chatterbox_audio_prompts_by_language"] = dict(
+                        self._chatterbox_prompts_by_lang
+                    )
+                else:
+                    self._chatterbox_audio_prompt = norm_val
+                    tts_updates["chatterbox_audio_prompt"] = norm_val
+            if chatterbox_exaggeration is not None:
+                self._chatterbox_exaggeration = round(max(0.0, min(1.5, float(chatterbox_exaggeration))), 2)
+                tts_updates["chatterbox_exaggeration"] = self._chatterbox_exaggeration
+            if chatterbox_cfg_weight is not None:
+                self._chatterbox_cfg_weight = round(max(0.0, min(1.0, float(chatterbox_cfg_weight))), 2)
+                tts_updates["chatterbox_cfg_weight"] = self._chatterbox_cfg_weight
+            if chatterbox_temperature is not None:
+                self._chatterbox_temperature = round(max(0.1, min(1.5, float(chatterbox_temperature))), 2)
+                tts_updates["chatterbox_temperature"] = self._chatterbox_temperature
         if tts_updates:
             self._persist_config({"tts": tts_updates})
         self._notify_subscribers()
@@ -1077,6 +1120,17 @@ class AionaUiEngine:
 
         chosen_speed = self._tts_length_scale if length_scale is None else length_scale
         device = parse_device_arg(self.config.session.audio_device)
+        cb_parsed = parse_chatterbox_voice_spec(chosen_voice)
+        cb_lang = cb_parsed[1] if cb_parsed is not None else ""
+        with self._lock:
+            cb_prompt = (
+                self._chatterbox_prompts_by_lang.get(cb_lang)
+                if cb_lang and cb_lang in self._chatterbox_prompts_by_lang
+                else self._chatterbox_audio_prompt
+            )
+            cb_exag = self._chatterbox_exaggeration
+            cb_cfg = self._chatterbox_cfg_weight
+            cb_temp = self._chatterbox_temperature
 
         self._tts_stop_event.clear()
         self._tts_playing.set()
@@ -1094,10 +1148,10 @@ class AionaUiEngine:
                 device=device,
                 stop_event=self._tts_stop_event,
                 on_audio_chunk=self._on_tts_audio_chunk,
-                audio_prompt_path=self.config.tts.chatterbox_audio_prompt,
-                exaggeration=self.config.tts.chatterbox_exaggeration,
-                cfg_weight=self.config.tts.chatterbox_cfg_weight,
-                temperature=self.config.tts.chatterbox_temperature,
+                audio_prompt_path=cb_prompt,
+                exaggeration=cb_exag,
+                cfg_weight=cb_cfg,
+                temperature=cb_temp,
             )
             status_word = "Spoke" if info["completed"] else "Stopped early"
             self.add_log(

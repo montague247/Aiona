@@ -81,6 +81,7 @@
     "chatterbox_cfg_weight": 0.5,
     "chatterbox_temperature": 0.8,
     "chatterbox_audio_prompt": null,
+    "chatterbox_audio_prompts_by_language": {},
     "auto_select_voice_by_language": true,
     "play_audio": true
   },

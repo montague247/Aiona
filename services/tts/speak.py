@@ -36,6 +36,7 @@ from tts.chatterbox_engine import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_VOICES_DIR = REPO_ROOT / "models" / "piper_voices"
+DEFAULT_SPEAKER_RECORDINGS_DIR = REPO_ROOT / "models" / "speaker" / "recordings"
 PIPER_VOICES_REPO = "rhasspy/piper-voices"
 
 VOICE_PRESETS: dict[str, str] = {
@@ -55,20 +56,52 @@ DEFAULT_VOICE = VOICE_PRESETS["de-thorsten"]
 CHATTERBOX_UI_LANGUAGES = ("de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "zh")
 
 # Female Piper reference voices used to synthesize cached female prompts for Chatterbox.
-# Ordered by preference per language (verified >= 190 Hz female F0 with Chatterbox Multilingual V3).
+# Prefer medium-quality 22 kHz voices first to avoid low-rate vocoder nasality.
+CHATTERBOX_PROMPT_PRESETS: dict[str, tuple[str, str, str]] = {
+    "preset:amy": (
+        "Amy (warm female, medium)",
+        "en/en_US/amy/medium/en_US-amy-medium.onnx",
+        "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
+    ),
+    "preset:hfc_female": (
+        "HFC Female (bright female, medium)",
+        "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+        "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural female voice.",
+    ),
+    "preset:cori": (
+        "Cori (UK female, medium)",
+        "en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+        "Hello, I am Aiona. I am delighted to assist you today with a clear and expressive voice.",
+    ),
+    "preset:kerstin": (
+        "Kerstin (German alto, medium)",
+        "de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+        "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und ruhigen Stimme helfen zu können.",
+    ),
+    "preset:ramona": (
+        "Ramona (German low)",
+        "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+        "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
+    ),
+}
+
 CHATTERBOX_FEMALE_PROMPT_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
     "de": (
         (
-            "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
-            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
+            "en/en_US/amy/medium/en_US-amy-medium.onnx",
+            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
         ),
         (
             "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
             "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural female voice.",
         ),
         (
-            "en/en_US/amy/medium/en_US-amy-medium.onnx",
-            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
+            "de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und ruhigen Stimme helfen zu können.",
+        ),
+        (
+            "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
         ),
     ),
     "default": (
@@ -81,8 +114,8 @@ CHATTERBOX_FEMALE_PROMPT_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
             "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
         ),
         (
-            "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
-            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
+            "de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und ruhigen Stimme helfen zu können.",
         ),
     ),
 }
@@ -297,34 +330,99 @@ class PiperTtsService:
                 self._voice_cache[model_path] = voice
         return resolved_id, voice
 
+    def list_chatterbox_prompt_options(self) -> list[dict[str, str]]:
+        """Return selectable Chatterbox reference prompt presets and local prompt WAV files."""
+        options: list[dict[str, str]] = [
+            {"id": "auto", "label": "Auto (Clean Female)"},
+        ]
+        for preset_id, (label, rel_voice, _) in CHATTERBOX_PROMPT_PRESETS.items():
+            suffix = "" if (self.voices_dir / rel_voice).is_file() else " (download on use)"
+            options.append({"id": preset_id, "label": f"{label}{suffix}"})
+
+        custom_dirs = [
+            self.chatterbox_cache_dir / "custom_prompts",
+            DEFAULT_SPEAKER_RECORDINGS_DIR,
+        ]
+        seen: set[str] = set()
+        for base_dir in custom_dirs:
+            if not base_dir.is_dir():
+                continue
+            for wav in sorted(base_dir.rglob("*.wav")):
+                rel_or_abs = str(wav.resolve())
+                if rel_or_abs in seen:
+                    continue
+                seen.add(rel_or_abs)
+                try:
+                    label_name = wav.relative_to(REPO_ROOT).as_posix()
+                except ValueError:
+                    label_name = wav.name
+                options.append({"id": rel_or_abs, "label": f"WAV: {label_name}"})
+
+        options.append({"id": "builtin", "label": "Built-in (Chatterbox conds.pt)"})
+        return options
+
+    def _synthesize_cached_prompt(
+        self,
+        cache_name: str,
+        rel_voice: str,
+        sample_text: str,
+    ) -> Path:
+        prompts_dir = self.chatterbox_cache_dir / "female_prompts"
+        voice_stem = Path(rel_voice).stem
+        target_wav = prompts_dir / f"{cache_name}_{voice_stem}.wav"
+        if target_wav.is_file() and target_wav.stat().st_size > 4096:
+            return target_wav
+        self.synthesize_to_wav(
+            text=sample_text,
+            output_path=target_wav,
+            voice_spec=rel_voice,
+        )
+        return target_wav
+
     def _get_default_chatterbox_female_prompt(self, lang_id: str) -> Optional[Path]:
         """Return a cached female speaker reference WAV for the requested Chatterbox language."""
         key = lang_id.strip().lower()
-        prompts_dir = self.chatterbox_cache_dir / "female_prompts"
         candidates = CHATTERBOX_FEMALE_PROMPT_SOURCES.get(
             key, CHATTERBOX_FEMALE_PROMPT_SOURCES["default"]
         )
-        # Prefer locally cached Piper voices first so synthesis works offline without extra downloads.
+        # Prefer locally cached medium-quality Piper voices first so synthesis works offline cleanly.
         ordered = sorted(
             candidates,
             key=lambda item: 0 if (self.voices_dir / item[0]).is_file() else 1,
         )
         for rel_voice, sample_text in ordered:
-            voice_stem = Path(rel_voice).stem
-            target_wav = prompts_dir / f"{key}_{voice_stem}.wav"
-            if target_wav.is_file() and target_wav.stat().st_size > 4096:
-                return target_wav
             try:
-                self.synthesize_to_wav(
-                    text=sample_text,
-                    output_path=target_wav,
-                    voice_spec=rel_voice,
-                )
-                if target_wav.is_file() and target_wav.stat().st_size > 4096:
-                    return target_wav
+                wav_path = self._synthesize_cached_prompt(key, rel_voice, sample_text)
+                if wav_path.is_file() and wav_path.stat().st_size > 4096:
+                    return wav_path
             except Exception:
                 continue
         return None
+
+    def resolve_chatterbox_prompt(
+        self,
+        prompt_spec: Optional[Path | str],
+        lang_id: str,
+    ) -> Optional[Path]:
+        """Resolve 'auto'/None, 'builtin', 'preset:<name>', or a WAV path for Chatterbox."""
+        if prompt_spec is None:
+            return self._get_default_chatterbox_female_prompt(lang_id)
+
+        spec_str = str(prompt_spec).strip()
+        lower = spec_str.lower()
+        if not spec_str or lower == "auto":
+            return self._get_default_chatterbox_female_prompt(lang_id)
+        if lower in {"builtin", "none"}:
+            return None
+        if lower in CHATTERBOX_PROMPT_PRESETS:
+            _, rel_voice, sample_text = CHATTERBOX_PROMPT_PRESETS[lower]
+            preset_key = lower.replace(":", "_")
+            return self._synthesize_cached_prompt(preset_key, rel_voice, sample_text)
+
+        candidate = Path(spec_str).expanduser()
+        if not candidate.is_absolute():
+            candidate = REPO_ROOT / candidate
+        return candidate.resolve()
 
     def synthesize(
         self,
@@ -347,11 +445,7 @@ class PiperTtsService:
         cb_spec = parse_chatterbox_voice_spec(voice_spec)
         if cb_spec is not None:
             t3_model, lang_id = cb_spec
-            resolved_prompt = audio_prompt_path
-            if resolved_prompt is None:
-                resolved_prompt = self._get_default_chatterbox_female_prompt(lang_id)
-            elif str(resolved_prompt).strip().lower() == "builtin":
-                resolved_prompt = None
+            resolved_prompt = self.resolve_chatterbox_prompt(audio_prompt_path, lang_id)
             engine = self._get_chatterbox_engine(t3_model=t3_model)
             audio, sample_rate = engine.synthesize(
                 text=speak_text,
@@ -572,9 +666,9 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--prompt-wav",
-        type=Path,
+        type=str,
         default=None,
-        help="Optional reference voice WAV path for Chatterbox zero-shot voice cloning.",
+        help="Optional Chatterbox reference: 'auto', 'builtin', 'preset:amy', 'preset:hfc_female', 'preset:kerstin', 'preset:ramona', or WAV path.",
     )
     parser.add_argument(
         "--exaggeration",

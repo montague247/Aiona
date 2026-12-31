@@ -758,6 +758,27 @@ input[type="range"] {
   }
 }
 
+.settings-chatterbox-row {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-cb-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(200px, 1.4fr) repeat(3, minmax(120px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+@media (max-width: 960px) {
+  .settings-cb-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .log-body-header {
   display: flex;
   flex-direction: column;

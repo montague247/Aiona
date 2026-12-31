@@ -970,8 +970,11 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         layout.addLayout(summary_row)
 
         self._settings_body = QtWidgets.QWidget()
-        body_layout = QtWidgets.QHBoxLayout(self._settings_body)
-        body_layout.setContentsMargins(0, 6, 0, 2)
+        settings_outer = QtWidgets.QVBoxLayout(self._settings_body)
+        settings_outer.setContentsMargins(0, 6, 0, 2)
+        settings_outer.setSpacing(10)
+
+        body_layout = QtWidgets.QHBoxLayout()
         body_layout.setSpacing(14)
 
         # Group 1: Wakeword
@@ -1029,6 +1032,70 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         tts_col.addWidget(tts_lbl)
         tts_col.addLayout(tts_row)
         body_layout.addLayout(tts_col, 2)
+        settings_outer.addLayout(body_layout)
+
+        # Row 2 inside Settings: Chatterbox reference voice (global / per-language) & prosody sliders
+        cb_lbl = QtWidgets.QLabel("CHATTERBOX VOICE & PROSODY TUNING")
+        cb_lbl.setObjectName("MutedLabel")
+        settings_outer.addWidget(cb_lbl)
+
+        cb_row = QtWidgets.QHBoxLayout()
+        cb_row.setSpacing(10)
+
+        self._cb_scope_combo = QtWidgets.QComboBox()
+        for code, label in (
+            ("global", "Global (all)"),
+            ("de", "German (de)"),
+            ("en", "English (en)"),
+            ("fr", "French (fr)"),
+            ("es", "Spanish (es)"),
+            ("it", "Italian (it)"),
+        ):
+            self._cb_scope_combo.addItem(label, code)
+        self._cb_scope_combo.currentIndexChanged.connect(self._on_cb_scope_changed)
+
+        self._cb_prompt_combo = QtWidgets.QComboBox()
+        self._cb_prompt_combo.currentIndexChanged.connect(self._on_cb_prompt_changed)
+
+        self._cb_exag_lbl = QtWidgets.QLabel("Exag: 0.50")
+        self._cb_exag_lbl.setObjectName("MutedLabel")
+        self._cb_exag_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._cb_exag_slider.setRange(0, 150)
+        self._cb_exag_slider.setValue(50)
+        self._cb_exag_slider.valueChanged.connect(
+            lambda v: self._cb_exag_lbl.setText(f"Exag: {v / 100.0:.2f}")
+        )
+        self._cb_exag_slider.sliderReleased.connect(self._on_cb_prosody_committed)
+
+        self._cb_cfg_lbl = QtWidgets.QLabel("CFG: 0.50")
+        self._cb_cfg_lbl.setObjectName("MutedLabel")
+        self._cb_cfg_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._cb_cfg_slider.setRange(0, 100)
+        self._cb_cfg_slider.setValue(50)
+        self._cb_cfg_slider.valueChanged.connect(
+            lambda v: self._cb_cfg_lbl.setText(f"CFG: {v / 100.0:.2f}")
+        )
+        self._cb_cfg_slider.sliderReleased.connect(self._on_cb_prosody_committed)
+
+        self._cb_temp_lbl = QtWidgets.QLabel("Temp: 0.80")
+        self._cb_temp_lbl.setObjectName("MutedLabel")
+        self._cb_temp_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._cb_temp_slider.setRange(10, 150)
+        self._cb_temp_slider.setValue(80)
+        self._cb_temp_slider.valueChanged.connect(
+            lambda v: self._cb_temp_lbl.setText(f"Temp: {v / 100.0:.2f}")
+        )
+        self._cb_temp_slider.sliderReleased.connect(self._on_cb_prosody_committed)
+
+        cb_row.addWidget(self._cb_scope_combo, 1)
+        cb_row.addWidget(self._cb_prompt_combo, 2)
+        cb_row.addWidget(self._cb_exag_lbl)
+        cb_row.addWidget(self._cb_exag_slider, 1)
+        cb_row.addWidget(self._cb_cfg_lbl)
+        cb_row.addWidget(self._cb_cfg_slider, 1)
+        cb_row.addWidget(self._cb_temp_lbl)
+        cb_row.addWidget(self._cb_temp_slider, 1)
+        settings_outer.addLayout(cb_row)
 
         self._settings_body.hide()
         layout.addWidget(self._settings_body)
@@ -1173,6 +1240,35 @@ class AionaMainWindow(QtWidgets.QMainWindow):
             return
         speed = self._tts_speed_slider.value() / 100.0
         self._handle_action(lambda: self._engine.set_tts_settings(length_scale=speed))
+
+    def _on_cb_scope_changed(self, idx: int) -> None:
+        if self._syncing_controls or idx < 0 or not self._latest_state:
+            return
+        self._render_chat_and_tts(self._latest_state)
+
+    def _on_cb_prompt_changed(self, idx: int) -> None:
+        if self._syncing_controls or idx < 0:
+            return
+        scope = str(self._cb_scope_combo.currentData() or "global")
+        prompt_val = str(self._cb_prompt_combo.itemData(idx) or "")
+        if prompt_val:
+            self._handle_action(
+                lambda: self._engine.set_tts_settings(
+                    chatterbox_prompt_lang=scope,
+                    chatterbox_audio_prompt=prompt_val,
+                )
+            )
+
+    def _on_cb_prosody_committed(self) -> None:
+        if self._syncing_controls:
+            return
+        self._handle_action(
+            lambda: self._engine.set_tts_settings(
+                chatterbox_exaggeration=self._cb_exag_slider.value() / 100.0,
+                chatterbox_cfg_weight=self._cb_cfg_slider.value() / 100.0,
+                chatterbox_temperature=self._cb_temp_slider.value() / 100.0,
+            )
+        )
 
     def _on_tts_speak(self) -> None:
         text = self._tts_input.text().strip()
@@ -1530,6 +1626,38 @@ class AionaMainWindow(QtWidgets.QMainWindow):
             for v in (tts.get("voices") or [])
         ]
         self._sync_combo(self._tts_voice_combo, voices, str(tts.get("voice", "")))
+
+        scope = str(self._cb_scope_combo.currentData() or "global")
+        by_lang = tts.get("chatterbox_audio_prompts_by_language") or {}
+        base_opts = [
+            (str(o["id"]), str(o["label"]))
+            for o in (tts.get("chatterbox_prompt_options") or [{"id": "auto", "label": "Auto (Clean Female)"}])
+        ]
+        scoped_opts = (
+            base_opts
+            if scope == "global"
+            else [("inherit", "Inherit Global Setting"), *base_opts]
+        )
+        current_prompt = (
+            str(tts.get("chatterbox_audio_prompt") or "auto")
+            if scope == "global"
+            else str(by_lang.get(scope) or "inherit")
+        )
+        self._sync_combo(self._cb_prompt_combo, scoped_opts, current_prompt)
+
+        self._syncing_controls = True
+        for slider, lbl, prefix, key, default_val in (
+            (self._cb_exag_slider, self._cb_exag_lbl, "Exag", "chatterbox_exaggeration", 0.5),
+            (self._cb_cfg_slider, self._cb_cfg_lbl, "CFG", "chatterbox_cfg_weight", 0.5),
+            (self._cb_temp_slider, self._cb_temp_lbl, "Temp", "chatterbox_temperature", 0.8),
+        ):
+            if not slider.isSliderDown():
+                v = int(round(float(tts.get(key, default_val)) * 100))
+                slider.blockSignals(True)
+                slider.setValue(v)
+                lbl.setText(f"{prefix}: {v / 100.0:.2f}")
+                slider.blockSignals(False)
+        self._syncing_controls = False
 
     def _render_logs(self, state: dict[str, Any]) -> None:
         logs = state.get("logs") or []
