@@ -311,7 +311,6 @@ class AionaUiEngine:
 
         self._tts = PiperTtsService(
             voices_dir=config.tts.voices_dir,
-            chatterbox_venv=config.tts.chatterbox_venv,
             chatterbox_cache_dir=config.tts.chatterbox_cache_dir,
             chatterbox_device=config.tts.chatterbox_device,
         )
@@ -781,7 +780,6 @@ class AionaUiEngine:
                 base_voice,
                 detected,
                 voices_by_language=self.config.tts.voices_by_language,
-                chatterbox_venv=self.config.tts.chatterbox_venv,
             )
             if detected
             else base_voice
@@ -1025,7 +1023,6 @@ class AionaUiEngine:
                 base_voice,
                 target_lang,
                 voices_by_language=self.config.tts.voices_by_language,
-                chatterbox_venv=self.config.tts.chatterbox_venv,
             )
         else:
             chosen_voice = base_voice
@@ -1151,7 +1148,6 @@ class AionaUiEngine:
                     active_voice,
                     detected_lang,
                     voices_by_language=self.config.tts.voices_by_language,
-                    chatterbox_venv=self.config.tts.chatterbox_venv,
                 )
                 if detected_lang
                 else active_voice

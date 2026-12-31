@@ -38,18 +38,14 @@
       </div>
 
       <div class="topbar-actions">
-        <label class="inline-field" for="wakeword-select">
-          <span>Wakeword</span>
-          <select id="wakeword-select"></select>
-        </label>
         <button type="button" class="btn btn-secondary" id="toggle-mode-btn">Wake Now</button>
         <button type="button" class="btn btn-primary" id="open-register-btn">Register User</button>
       </div>
     </header>
 
-    <main class="workspace-grid">
-      <section class="left-column">
-        <!-- Output Voice Corona Visualizer -->
+    <main class="workspace-stack">
+      <!-- Row 1: Output Voice Corona & Speakers on the same level -->
+      <section class="top-row" aria-label="Voice Output and Speaker Identification">
         <article class="card corona-card">
           <div class="corona-stage">
             <div class="corona-canvas-wrap">
@@ -69,8 +65,7 @@
           </div>
         </article>
 
-        <!-- Active & Registered Speakers -->
-        <article class="card">
+        <article class="card speakers-card">
           <div class="card-header">
             <div>
               <h2>Speakers</h2>
@@ -106,18 +101,19 @@
             </div>
           </div>
         </article>
+      </section>
 
-        <!-- STT -> Ollama -> TTS Conversation -->
+      <!-- Row 2: Voice & AI Pipeline + TTS Test Bench -->
+      <section class="pipeline-row" aria-label="AI Pipeline and TTS Controls">
         <article class="card chat-card">
           <div class="card-header">
             <div>
               <h2>Voice &amp; AI Pipeline</h2>
-              <p class="card-caption">STT (Whisper) → Ollama → TTS (Piper)</p>
+              <p class="card-caption" id="pipeline-caption">STT (Whisper) → Ollama → TTS</p>
             </div>
             <div class="header-controls">
               <span class="status-dot" id="ollama-dot" aria-hidden="true"></span>
-              <select id="ollama-model-select" aria-label="Ollama model"></select>
-              <button type="button" class="btn btn-ghost btn-sm" id="refresh-ollama-btn" title="Refresh Ollama models">Refresh</button>
+              <span class="chip mono" id="chat-model-chip">Ollama</span>
               <button type="button" class="btn btn-ghost btn-sm" id="clear-chat-btn">Clear</button>
             </div>
           </div>
@@ -138,79 +134,131 @@
           </form>
         </article>
 
-        <!-- TTS Test Bench -->
-        <article class="card">
+        <article class="card tts-card">
           <div class="card-header">
             <div>
               <h2>TTS Test Bench</h2>
-              <p class="card-caption">Standalone Piper voice synthesis &amp; playback</p>
+              <p class="card-caption" id="tts-active-caption">Piper &amp; Chatterbox V3 synthesis &amp; playback</p>
             </div>
-            <label class="checkbox-inline">
-              <input type="checkbox" id="tts-autoplay-toggle" checked>
-              <span>Auto-speak AI replies</span>
-            </label>
+            <span class="chip mono" id="tts-autoplay-chip">Auto-speak: On</span>
           </div>
 
-          <div class="tts-controls-grid">
-            <label class="field">
-              <span>Voice</span>
-              <select id="tts-voice-select"></select>
-            </label>
-
-            <label class="field">
-              <span>Speed (<span class="mono" id="tts-speed-label">1.00×</span>)</span>
-              <input type="range" id="tts-speed-range" min="0.6" max="1.6" step="0.05" value="1.0">
-            </label>
-          </div>
-
-          <form class="chat-compose" id="tts-test-form">
+          <form class="chat-compose tts-compose-col" id="tts-test-form">
             <input
               type="text"
               id="tts-test-input"
               value="Hallo, ich bin Aiona. Die Sprachausgabe funktioniert einwandfrei."
-              placeholder="Enter text to test Piper TTS..."
+              placeholder="Enter text to test TTS..."
               required
             >
-            <button type="submit" class="btn btn-secondary">Speak</button>
-            <button type="button" class="btn btn-danger-soft" id="tts-stop-btn">Stop</button>
+            <div class="tts-btn-row">
+              <button type="submit" class="btn btn-secondary">Speak</button>
+              <button type="button" class="btn btn-danger-soft" id="tts-stop-btn">Stop</button>
+            </div>
           </form>
         </article>
       </section>
 
-      <!-- Live Debug Log -->
-      <section class="right-column">
-        <article class="card log-card">
-          <div class="card-header">
-            <div>
-              <h2>Debug Log</h2>
-              <p class="card-caption">Timestamped events across user, AI, speaker, wakeword, STT &amp; TTS</p>
-            </div>
-            <div class="header-controls">
-              <label class="checkbox-inline">
-                <input type="checkbox" id="log-autoscroll" checked>
-                <span>Auto-scroll</span>
-              </label>
-              <button type="button" class="btn btn-ghost btn-sm" id="clear-logs-btn">Clear</button>
+      <!-- Row 3: Collapsible Settings (collapsed by default for testing focus) -->
+      <section class="settings-section" aria-label="Settings">
+        <details id="settings-details" class="card log-details settings-details">
+          <summary class="log-summary">
+            <span class="log-summary-left">
+              <span class="log-chevron" aria-hidden="true">▸</span>
+              <span class="summary-title">Settings</span>
+              <span class="chip mono" id="settings-wakeword-chip">Wakeword: aiona</span>
+              <span class="chip mono" id="settings-ollama-chip">LLM: --</span>
+              <span class="chip mono" id="settings-tts-chip">Voice: --</span>
+            </span>
+            <span class="log-latest-preview">Wakeword, LLM &amp; TTS configuration</span>
+          </summary>
+
+          <div class="log-panel-body settings-panel-body">
+            <div class="settings-grid">
+              <div class="settings-group">
+                <span class="block-label">Wakeword</span>
+                <label class="field" for="wakeword-select">
+                  <span>Active Model</span>
+                  <select id="wakeword-select"></select>
+                </label>
+              </div>
+
+              <div class="settings-group">
+                <span class="block-label">AI Model (Ollama)</span>
+                <div class="settings-inline-row">
+                  <select id="ollama-model-select" aria-label="Ollama model"></select>
+                  <button type="button" class="btn btn-ghost btn-sm" id="refresh-ollama-btn" title="Refresh Ollama models">Refresh</button>
+                </div>
+              </div>
+
+              <div class="settings-group settings-group-wide">
+                <span class="block-label">Speech Output (TTS)</span>
+                <div class="tts-controls-grid">
+                  <label class="field">
+                    <span>Voice</span>
+                    <select id="tts-voice-select"></select>
+                  </label>
+
+                  <label class="field">
+                    <span>Speed (<span class="mono" id="tts-speed-label">1.00×</span>)</span>
+                    <input type="range" id="tts-speed-range" min="0.6" max="1.6" step="0.05" value="1.0">
+                  </label>
+                </div>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="tts-autoplay-toggle" checked>
+                  <span>Auto-speak AI replies</span>
+                </label>
+              </div>
             </div>
           </div>
+        </details>
+      </section>
 
-          <div class="log-toolbar">
-            <div class="filter-pills" id="log-filter-pills" role="group" aria-label="Filter log sources">
-              <button type="button" class="pill active" data-source="all">All</button>
-              <button type="button" class="pill" data-source="user">user</button>
-              <button type="button" class="pill" data-source="ai">ai</button>
-              <button type="button" class="pill" data-source="speaker">speaker</button>
-              <button type="button" class="pill" data-source="wakeword">wakeword</button>
-              <button type="button" class="pill" data-source="stt">stt</button>
-              <button type="button" class="pill" data-source="tts">tts</button>
-              <button type="button" class="pill" data-source="register">register</button>
-              <button type="button" class="pill" data-source="system">system</button>
+      <!-- Row 4: Auto-collapsing Debug Log -->
+      <section class="log-section" aria-label="Debug Log">
+        <details id="debug-log-details" class="card log-details">
+          <summary class="log-summary">
+            <span class="log-summary-left">
+              <span class="log-chevron" aria-hidden="true">▸</span>
+              <span class="summary-title">Debug Log</span>
+              <span class="chip mono" id="log-count-chip">0 events</span>
+              <span class="chip chip-error mono" id="log-error-chip" hidden>0 errors</span>
+            </span>
+            <span class="log-latest-preview mono" id="log-latest-preview">Idle — auto-collapses when unused</span>
+          </summary>
+
+          <div class="log-panel-body">
+            <div class="log-body-header">
+              <div class="log-toolbar-row">
+                <div class="filter-pills" id="log-filter-pills" role="group" aria-label="Filter log sources">
+                  <button type="button" class="pill active" data-source="all">All</button>
+                  <button type="button" class="pill" data-source="user">user</button>
+                  <button type="button" class="pill" data-source="ai">ai</button>
+                  <button type="button" class="pill" data-source="speaker">speaker</button>
+                  <button type="button" class="pill" data-source="wakeword">wakeword</button>
+                  <button type="button" class="pill" data-source="stt">stt</button>
+                  <button type="button" class="pill" data-source="tts">tts</button>
+                  <button type="button" class="pill" data-source="register">register</button>
+                  <button type="button" class="pill" data-source="system">system</button>
+                </div>
+                <div class="header-controls">
+                  <label class="checkbox-inline" title="Keep debug log expanded even when idle">
+                    <input type="checkbox" id="log-pin-open">
+                    <span>Pin open</span>
+                  </label>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="log-autoscroll" checked>
+                    <span>Auto-scroll</span>
+                  </label>
+                  <button type="button" class="btn btn-ghost btn-sm" id="clear-logs-btn">Clear</button>
+                </div>
+              </div>
+              <input type="search" id="log-search" placeholder="Search logs..." aria-label="Search debug logs">
             </div>
-            <input type="search" id="log-search" placeholder="Search logs..." aria-label="Search debug logs">
-          </div>
 
-          <div class="log-stream mono" id="log-stream" aria-live="polite"></div>
-        </article>
+            <div class="log-stream mono" id="log-stream" aria-live="polite"></div>
+          </div>
+        </details>
       </section>
     </main>
   </div>

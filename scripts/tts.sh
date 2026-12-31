@@ -36,7 +36,7 @@ source "$repo_root/Charon/scripts/activate_env.sh"
 
 if [ "${AIONA_UPDATE_DEPS:-0}" = "1" ] || ! python - <<'PY' >/dev/null 2>&1
 import importlib
-for mod in ("piper_tts", "huggingface_hub", "numpy", "sounddevice"):
+for mod in ("piper_tts", "huggingface_hub", "numpy", "sounddevice", "chatterbox"):
     importlib.import_module(mod)
 PY
 then
@@ -47,7 +47,20 @@ then
         piper-tts \
         huggingface-hub \
         numpy \
-        sounddevice
+        sounddevice \
+        torchaudio \
+        librosa==0.11.0 \
+        s3tokenizer \
+        "transformers>=5.2.0" \
+        diffusers==0.29.0 \
+        "resemble-perth @ git+https://github.com/resemble-ai/Perth.git@master" \
+        conformer==0.3.2 \
+        safetensors \
+        pykakasi==2.3.0 \
+        pyloudnorm \
+        omegaconf \
+        spacy-pkuseg
+    python -m pip install --upgrade --no-deps "git+https://github.com/resemble-ai/chatterbox.git"
 fi
 
 PYTHONPATH="$repo_root/services${PYTHONPATH:+:$PYTHONPATH}" \

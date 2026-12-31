@@ -29,8 +29,7 @@ Aiona/
 │   │   ├── __init__.py
 │   │   ├── __main__.py          # Entry point for `python -m tts`
 │   │   ├── speak.py             # Unified Piper + Chatterbox Multilingual V3 TTS service & CLI
-│   │   ├── chatterbox_client.py # Subprocess bridge to isolated .venv_chatterbox
-│   │   └── chatterbox_worker.py # Persistent Chatterbox Multilingual V3 worker process
+│   │   └── chatterbox_engine.py # In-process Chatterbox Multilingual V3 engine
 │   └── ui/
 │       ├── __init__.py
 │       ├── __main__.py          # Entry point for `python -m ui`
@@ -54,7 +53,6 @@ Aiona/
 │   ├── register_speaker.sh      # Activates .venv, ensures speaker deps, runs register.py
 │   ├── identify_speaker.sh      # Activates .venv, ensures speaker deps, runs identify.py
 │   ├── tts.sh                   # Activates .venv, ensures TTS deps, runs speak.py
-│   ├── install_chatterbox.sh    # Installs isolated .venv_chatterbox (torch 2.6 + Chatterbox v3)
 │   └── ui.sh                    # Activates .venv, ensures UI deps, runs services/ui/app.py
 ├── lists/                       # Homebrew formula & cask snapshots
 ├── .github/workflows/           # CI/CD, CodeQL, and SemVer release workflows
@@ -262,10 +260,7 @@ Use [scripts/tts.sh](scripts/tts.sh) (wrapping [services/tts/speak.py](services/
 # Speak text aloud with Piper (downloads voice on demand into models/piper_voices/)
 ./scripts/tts.sh "Hallo, ich bin Aiona." --voice de-thorsten
 
-# Optional one-time setup for Chatterbox Multilingual V3 in isolated .venv_chatterbox
-./scripts/install_chatterbox.sh
-
-# Speak or synthesize WAV using Chatterbox Multilingual V3
+# Speak or synthesize WAV using Chatterbox Multilingual V3 (runs directly in .venv)
 ./scripts/tts.sh "Hallo, ich spreche jetzt mit Chatterbox V3." --voice chatterbox-v3:de
 ./scripts/tts.sh "Hello from Chatterbox V3." --voice chatterbox-v3:en --prompt-wav models/speaker/recordings/dirk/sample_001.wav -o /tmp/cb.wav --no-play
 

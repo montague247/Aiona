@@ -91,6 +91,28 @@ QLabel#Chip {
     font-size: 12px;
     color: #a1bac7;
 }
+QLabel#ErrorChip {
+    background-color: rgba(238, 125, 125, 0.16);
+    border: 1px solid rgba(238, 125, 125, 0.35);
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #ee7d7d;
+}
+QPushButton#LogToggleBtn {
+    background: transparent;
+    border: none;
+    padding: 2px 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #ebf3f7;
+    text-align: left;
+}
+QPushButton#LogToggleBtn:hover:enabled {
+    background: rgba(148, 187, 201, 0.08);
+    border-radius: 6px;
+}
 QLineEdit, QComboBox {
     background-color: #111d24;
     border: 1px solid rgba(148, 187, 201, 0.28);
@@ -618,8 +640,16 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         self._log_search_text = ""
         self._last_chat_sig = ""
         self._last_log_sig = ""
+        self._last_log_summary_sig = ""
         self._last_enrolled_sig = ""
         self._syncing_controls = False
+        self._settings_expanded = False
+        self._log_expanded = False
+
+        self._log_idle_timer = QtCore.QTimer(self)
+        self._log_idle_timer.setSingleShot(True)
+        self._log_idle_timer.setInterval(45_000)
+        self._log_idle_timer.timeout.connect(self._auto_collapse_log)
 
         self.setWindowTitle(engine.config.ui.title)
         self.resize(1380, 880)
@@ -644,27 +674,27 @@ class AionaMainWindow(QtWidgets.QMainWindow):
 
         outer.addWidget(self._build_topbar())
 
-        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(8)
-        outer.addWidget(splitter, 1)
+        # Row 1: Output Voice Corona & Speakers side-by-side at the same level
+        top_row = QtWidgets.QHBoxLayout()
+        top_row.setSpacing(12)
+        self._corona_card = self._build_corona_card()
+        self._speakers_card = self._build_speakers_card()
+        top_row.addWidget(self._corona_card, 1)
+        top_row.addWidget(self._speakers_card, 1)
+        outer.addLayout(top_row)
 
-        # Left scrollable/compact column
-        left_scroll = QtWidgets.QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        left_container = QtWidgets.QWidget()
-        left_layout = QtWidgets.QVBoxLayout(left_container)
-        left_layout.setContentsMargins(0, 0, 6, 0)
-        left_layout.setSpacing(12)
-        left_layout.addWidget(self._build_corona_card())
-        left_layout.addWidget(self._build_speakers_card())
-        left_layout.addWidget(self._build_chat_card(), 1)
-        left_layout.addWidget(self._build_tts_card())
-        left_scroll.setWidget(left_container)
+        # Row 2: Voice & AI Pipeline + TTS Test Bench
+        pipeline_row = QtWidgets.QHBoxLayout()
+        pipeline_row.setSpacing(12)
+        pipeline_row.addWidget(self._build_chat_card(), 3)
+        pipeline_row.addWidget(self._build_tts_card(), 2)
+        outer.addLayout(pipeline_row, 1)
 
-        splitter.addWidget(left_scroll)
-        splitter.addWidget(self._build_log_card())
-        splitter.setSizes([720, 640])
+        # Row 3: Collapsible Settings drawer (collapsed by default for testing focus)
+        outer.addWidget(self._build_settings_card())
+
+        # Row 4: Auto-collapsing Debug Log drawer (starts collapsed)
+        outer.addWidget(self._build_log_card())
 
     def _build_topbar(self) -> QtWidgets.QFrame:
         bar = QtWidgets.QFrame()
@@ -708,10 +738,6 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         layout.addWidget(mic_lbl)
         layout.addWidget(self._mic_bar)
         layout.addWidget(self._mic_db_lbl)
-
-        self._wakeword_combo = QtWidgets.QComboBox()
-        self._wakeword_combo.currentTextChanged.connect(self._on_wakeword_changed)
-        layout.addWidget(self._wakeword_combo)
 
         self._toggle_mode_btn = QtWidgets.QPushButton("Wake Now")
         self._toggle_mode_btn.setObjectName("SecondaryBtn")
@@ -838,24 +864,21 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         title_box.setSpacing(1)
         title = QtWidgets.QLabel("Voice & AI Pipeline")
         title.setObjectName("SectionTitle")
-        sub = QtWidgets.QLabel("STT (Whisper) → Ollama → TTS (Piper)")
-        sub.setObjectName("MutedLabel")
+        self._pipeline_sub = QtWidgets.QLabel("STT (Whisper) → Ollama → TTS (Piper)")
+        self._pipeline_sub.setObjectName("MutedLabel")
         title_box.addWidget(title)
-        title_box.addWidget(sub)
+        title_box.addWidget(self._pipeline_sub)
         head.addLayout(title_box)
         head.addStretch(1)
 
         self._ollama_dot = QtWidgets.QLabel("●")
         self._ollama_dot.setStyleSheet("color: #ee7d7d; font-size: 13px;")
-        self._ollama_combo = QtWidgets.QComboBox()
-        self._ollama_combo.currentTextChanged.connect(self._on_ollama_changed)
-        refresh_btn = QtWidgets.QPushButton("Refresh")
-        refresh_btn.clicked.connect(lambda: self._handle_action(self._engine.refresh_ollama_status))
+        self._chat_model_chip = QtWidgets.QLabel("Ollama")
+        self._chat_model_chip.setObjectName("Chip")
         clear_btn = QtWidgets.QPushButton("Clear")
         clear_btn.clicked.connect(lambda: self._handle_action(self._engine.clear_chat))
         head.addWidget(self._ollama_dot)
-        head.addWidget(self._ollama_combo)
-        head.addWidget(refresh_btn)
+        head.addWidget(self._chat_model_chip)
         head.addWidget(clear_btn)
         layout.addLayout(head)
 
@@ -884,32 +907,20 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         layout.setSpacing(10)
 
         head = QtWidgets.QHBoxLayout()
+        title_box = QtWidgets.QVBoxLayout()
+        title_box.setSpacing(1)
         title = QtWidgets.QLabel("TTS Test Bench")
         title.setObjectName("SectionTitle")
-        self._tts_autoplay_chk = QtWidgets.QCheckBox("Auto-speak AI replies")
-        self._tts_autoplay_chk.toggled.connect(self._on_tts_autoplay_toggled)
-        head.addWidget(title)
+        self._tts_active_sub = QtWidgets.QLabel("Piper & Chatterbox V3 synthesis & playback")
+        self._tts_active_sub.setObjectName("MutedLabel")
+        title_box.addWidget(title)
+        title_box.addWidget(self._tts_active_sub)
+        self._tts_autoplay_chip = QtWidgets.QLabel("Auto-speak: On")
+        self._tts_autoplay_chip.setObjectName("Chip")
+        head.addLayout(title_box)
         head.addStretch(1)
-        head.addWidget(self._tts_autoplay_chk)
+        head.addWidget(self._tts_autoplay_chip)
         layout.addLayout(head)
-
-        controls = QtWidgets.QHBoxLayout()
-        self._tts_voice_combo = QtWidgets.QComboBox()
-        self._tts_voice_combo.currentIndexChanged.connect(self._on_tts_voice_changed)
-        controls.addWidget(self._tts_voice_combo, 2)
-
-        self._tts_speed_lbl = QtWidgets.QLabel("1.00×")
-        self._tts_speed_lbl.setObjectName("MutedLabel")
-        self._tts_speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._tts_speed_slider.setRange(60, 160)
-        self._tts_speed_slider.setValue(100)
-        self._tts_speed_slider.valueChanged.connect(
-            lambda v: self._tts_speed_lbl.setText(f"{v / 100.0:.2f}×")
-        )
-        self._tts_speed_slider.sliderReleased.connect(self._on_tts_speed_committed)
-        controls.addWidget(self._tts_speed_slider, 1)
-        controls.addWidget(self._tts_speed_lbl)
-        layout.addLayout(controls)
 
         speak_row = QtWidgets.QHBoxLayout()
         self._tts_input = QtWidgets.QLineEdit("Hallo, ich bin Aiona. Die Sprachausgabe funktioniert einwandfrei.")
@@ -924,37 +935,147 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         speak_row.addWidget(speak_btn)
         speak_row.addWidget(self._tts_stop_btn)
         layout.addLayout(speak_row)
+        layout.addStretch(1)
+        return card
+
+    def _build_settings_card(self) -> QtWidgets.QFrame:
+        card = QtWidgets.QFrame()
+        card.setObjectName("Card")
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
+
+        summary_row = QtWidgets.QHBoxLayout()
+        summary_row.setSpacing(8)
+        self._settings_toggle_btn = QtWidgets.QPushButton("▸ Settings")
+        self._settings_toggle_btn.setObjectName("LogToggleBtn")
+        self._settings_toggle_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self._settings_toggle_btn.clicked.connect(self._on_toggle_settings_panel)
+        summary_row.addWidget(self._settings_toggle_btn)
+
+        self._settings_wakeword_chip = QtWidgets.QLabel("Wakeword: --")
+        self._settings_wakeword_chip.setObjectName("Chip")
+        self._settings_ollama_chip = QtWidgets.QLabel("LLM: --")
+        self._settings_ollama_chip.setObjectName("Chip")
+        self._settings_tts_chip = QtWidgets.QLabel("Voice: --")
+        self._settings_tts_chip.setObjectName("Chip")
+        summary_row.addWidget(self._settings_wakeword_chip)
+        summary_row.addWidget(self._settings_ollama_chip)
+        summary_row.addWidget(self._settings_tts_chip)
+        summary_row.addStretch(1)
+
+        hint_lbl = QtWidgets.QLabel("Wakeword, LLM & TTS configuration")
+        hint_lbl.setObjectName("MutedLabel")
+        summary_row.addWidget(hint_lbl)
+        layout.addLayout(summary_row)
+
+        self._settings_body = QtWidgets.QWidget()
+        body_layout = QtWidgets.QHBoxLayout(self._settings_body)
+        body_layout.setContentsMargins(0, 6, 0, 2)
+        body_layout.setSpacing(14)
+
+        # Group 1: Wakeword
+        ww_col = QtWidgets.QVBoxLayout()
+        ww_col.setSpacing(4)
+        ww_lbl = QtWidgets.QLabel("WAKEWORD MODEL")
+        ww_lbl.setObjectName("MutedLabel")
+        self._wakeword_combo = QtWidgets.QComboBox()
+        self._wakeword_combo.currentTextChanged.connect(self._on_wakeword_changed)
+        ww_col.addWidget(ww_lbl)
+        ww_col.addWidget(self._wakeword_combo)
+        body_layout.addLayout(ww_col, 1)
+
+        # Group 2: Ollama
+        llm_col = QtWidgets.QVBoxLayout()
+        llm_col.setSpacing(4)
+        llm_lbl = QtWidgets.QLabel("OLLAMA MODEL")
+        llm_lbl.setObjectName("MutedLabel")
+        llm_row = QtWidgets.QHBoxLayout()
+        llm_row.setSpacing(6)
+        self._ollama_combo = QtWidgets.QComboBox()
+        self._ollama_combo.currentTextChanged.connect(self._on_ollama_changed)
+        refresh_btn = QtWidgets.QPushButton("Refresh")
+        refresh_btn.clicked.connect(lambda: self._handle_action(self._engine.refresh_ollama_status))
+        llm_row.addWidget(self._ollama_combo, 1)
+        llm_row.addWidget(refresh_btn)
+        llm_col.addWidget(llm_lbl)
+        llm_col.addLayout(llm_row)
+        body_layout.addLayout(llm_col, 1)
+
+        # Group 3: TTS
+        tts_col = QtWidgets.QVBoxLayout()
+        tts_col.setSpacing(4)
+        tts_lbl = QtWidgets.QLabel("SPEECH OUTPUT (TTS)")
+        tts_lbl.setObjectName("MutedLabel")
+        tts_row = QtWidgets.QHBoxLayout()
+        tts_row.setSpacing(8)
+        self._tts_voice_combo = QtWidgets.QComboBox()
+        self._tts_voice_combo.currentIndexChanged.connect(self._on_tts_voice_changed)
+        self._tts_speed_lbl = QtWidgets.QLabel("1.00×")
+        self._tts_speed_lbl.setObjectName("MutedLabel")
+        self._tts_speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._tts_speed_slider.setRange(60, 160)
+        self._tts_speed_slider.setValue(100)
+        self._tts_speed_slider.valueChanged.connect(
+            lambda v: self._tts_speed_lbl.setText(f"{v / 100.0:.2f}×")
+        )
+        self._tts_speed_slider.sliderReleased.connect(self._on_tts_speed_committed)
+        self._tts_autoplay_chk = QtWidgets.QCheckBox("Auto-speak AI replies")
+        self._tts_autoplay_chk.toggled.connect(self._on_tts_autoplay_toggled)
+        tts_row.addWidget(self._tts_voice_combo, 2)
+        tts_row.addWidget(self._tts_speed_slider, 1)
+        tts_row.addWidget(self._tts_speed_lbl)
+        tts_row.addWidget(self._tts_autoplay_chk)
+        tts_col.addWidget(tts_lbl)
+        tts_col.addLayout(tts_row)
+        body_layout.addLayout(tts_col, 2)
+
+        self._settings_body.hide()
+        layout.addWidget(self._settings_body)
         return card
 
     def _build_log_card(self) -> QtWidgets.QFrame:
         card = QtWidgets.QFrame()
         card.setObjectName("Card")
+        self._log_card = card
         layout = QtWidgets.QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
 
-        head = QtWidgets.QHBoxLayout()
-        title_col = QtWidgets.QVBoxLayout()
-        title_col.setSpacing(1)
-        title = QtWidgets.QLabel("Debug Log")
-        title.setObjectName("SectionTitle")
-        sub = QtWidgets.QLabel("Timestamped events across user, AI, speaker, wakeword, STT & TTS")
-        sub.setObjectName("MutedLabel")
-        title_col.addWidget(title)
-        title_col.addWidget(sub)
-        head.addLayout(title_col)
-        head.addStretch(1)
+        summary_row = QtWidgets.QHBoxLayout()
+        summary_row.setSpacing(8)
+        self._log_toggle_btn = QtWidgets.QPushButton("▸ Debug Log")
+        self._log_toggle_btn.setObjectName("LogToggleBtn")
+        self._log_toggle_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self._log_toggle_btn.clicked.connect(self._on_toggle_log_panel)
+        summary_row.addWidget(self._log_toggle_btn)
 
-        self._autoscroll_chk = QtWidgets.QCheckBox("Auto-scroll")
-        self._autoscroll_chk.setChecked(True)
-        clear_btn = QtWidgets.QPushButton("Clear")
-        clear_btn.clicked.connect(lambda: self._handle_action(self._engine.clear_logs))
-        head.addWidget(self._autoscroll_chk)
-        head.addWidget(clear_btn)
-        layout.addLayout(head)
+        self._log_count_chip = QtWidgets.QLabel("0 events")
+        self._log_count_chip.setObjectName("Chip")
+        summary_row.addWidget(self._log_count_chip)
 
-        pills_row = QtWidgets.QHBoxLayout()
-        pills_row.setSpacing(4)
+        self._log_err_chip = QtWidgets.QLabel("0 errors")
+        self._log_err_chip.setObjectName("ErrorChip")
+        self._log_err_chip.hide()
+        summary_row.addWidget(self._log_err_chip)
+
+        self._log_preview_lbl = QtWidgets.QLabel("No events yet")
+        self._log_preview_lbl.setObjectName("MutedLabel")
+        self._log_preview_lbl.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
+        )
+        summary_row.addWidget(self._log_preview_lbl, 1)
+
+        layout.addLayout(summary_row)
+
+        self._log_body = QtWidgets.QWidget()
+        self._log_body.setMaximumHeight(240)
+        body_layout = QtWidgets.QVBoxLayout(self._log_body)
+        body_layout.setContentsMargins(0, 4, 0, 0)
+        body_layout.setSpacing(8)
+
+        controls_row = QtWidgets.QHBoxLayout()
+        controls_row.setSpacing(6)
         self._filter_group = QtWidgets.QButtonGroup(self)
         self._filter_group.setExclusive(True)
         for src in ("all", "user", "ai", "speaker", "wakeword", "stt", "tts", "register", "system"):
@@ -964,20 +1085,37 @@ class AionaMainWindow(QtWidgets.QMainWindow):
             btn.setChecked(src == "all")
             btn.clicked.connect(lambda checked=False, s=src: self._on_filter_source(s))
             self._filter_group.addButton(btn)
-            pills_row.addWidget(btn)
-        pills_row.addStretch(1)
-        layout.addLayout(pills_row)
+            controls_row.addWidget(btn)
+        controls_row.addStretch(1)
+
+        self._log_pin_chk = QtWidgets.QCheckBox("Pin open")
+        self._log_pin_chk.toggled.connect(self._on_log_pin_toggled)
+        self._autoscroll_chk = QtWidgets.QCheckBox("Auto-scroll")
+        self._autoscroll_chk.setChecked(True)
+        clear_btn = QtWidgets.QPushButton("Clear")
+        clear_btn.clicked.connect(self._on_clear_logs)
+        controls_row.addWidget(self._log_pin_chk)
+        controls_row.addWidget(self._autoscroll_chk)
+        controls_row.addWidget(clear_btn)
+        body_layout.addLayout(controls_row)
 
         self._log_search = QtWidgets.QLineEdit()
         self._log_search.setPlaceholderText("Search logs...")
         self._log_search.textChanged.connect(self._on_log_search)
-        layout.addWidget(self._log_search)
+        body_layout.addWidget(self._log_search)
 
         self._log_view = QtWidgets.QTextBrowser()
         self._log_view.setStyleSheet(
             "font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px;"
         )
-        layout.addWidget(self._log_view, 1)
+        self._log_view.setMinimumHeight(130)
+        body_layout.addWidget(self._log_view, 1)
+
+        self._log_card.installEventFilter(self)
+        self._log_view.viewport().installEventFilter(self)
+        self._log_search.installEventFilter(self)
+        self._log_body.hide()
+        layout.addWidget(self._log_body)
         return card
 
     # ------------------------------------------------------------------
@@ -1046,14 +1184,74 @@ class AionaMainWindow(QtWidgets.QMainWindow):
     def _on_filter_source(self, source: str) -> None:
         self._active_log_source = source
         self._last_log_sig = ""
+        self._touch_log_activity()
         if self._latest_state:
             self._render_logs(self._latest_state)
 
     def _on_log_search(self, text: str) -> None:
         self._log_search_text = text
         self._last_log_sig = ""
+        self._touch_log_activity()
         if self._latest_state:
             self._render_logs(self._latest_state)
+
+    def _set_log_expanded(self, expanded: bool) -> None:
+        self._log_expanded = expanded
+        self._log_toggle_btn.setText("▾ Debug Log" if expanded else "▸ Debug Log")
+        self._log_body.setVisible(expanded)
+        if expanded:
+            self._touch_log_activity()
+            if self._autoscroll_chk.isChecked():
+                sb = self._log_view.verticalScrollBar()
+                sb.setValue(sb.maximum())
+        else:
+            self._log_idle_timer.stop()
+
+    def _on_toggle_settings_panel(self) -> None:
+        self._settings_expanded = not self._settings_expanded
+        self._settings_toggle_btn.setText("▾ Settings" if self._settings_expanded else "▸ Settings")
+        self._settings_body.setVisible(self._settings_expanded)
+
+    def _on_toggle_log_panel(self) -> None:
+        self._set_log_expanded(not self._log_expanded)
+
+    def _on_log_pin_toggled(self, checked: bool) -> None:
+        if checked:
+            self._log_idle_timer.stop()
+        else:
+            self._touch_log_activity()
+
+    def _on_clear_logs(self) -> None:
+        self._touch_log_activity()
+        self._handle_action(self._engine.clear_logs)
+
+    def _touch_log_activity(self) -> None:
+        if not self._log_expanded or self._log_pin_chk.isChecked():
+            self._log_idle_timer.stop()
+            return
+        self._log_idle_timer.start()
+
+    def _auto_collapse_log(self) -> None:
+        if not self._log_expanded or self._log_pin_chk.isChecked():
+            return
+        focus_w = QtWidgets.QApplication.focusWidget()
+        if self._log_card.underMouse() or (
+            focus_w is not None and self._log_card.isAncestorOf(focus_w)
+        ):
+            self._touch_log_activity()
+            return
+        self._set_log_expanded(False)
+
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802
+        if self._log_expanded and event.type() in {
+            QtCore.QEvent.Type.Enter,
+            QtCore.QEvent.Type.MouseButtonPress,
+            QtCore.QEvent.Type.Wheel,
+            QtCore.QEvent.Type.KeyPress,
+            QtCore.QEvent.Type.FocusIn,
+        }:
+            self._touch_log_activity()
+        return super().eventFilter(obj, event)
 
     def _open_register_dialog(self) -> None:
         self._register_dialog.reset_for_open()
@@ -1130,6 +1328,9 @@ class AionaMainWindow(QtWidgets.QMainWindow):
 
         ww_models = [(m, m.replace("_", " ")) for m in (wake.get("available_models") or [])]
         self._sync_combo(self._wakeword_combo, ww_models, str(wake.get("active_model", "")))
+        self._settings_wakeword_chip.setText(
+            f"Wakeword: {wake.get('display_name') or wake.get('active_model') or '--'}"
+        )
 
         # Corona visualizer
         self._corona.update_telemetry(
@@ -1247,6 +1448,23 @@ class AionaMainWindow(QtWidgets.QMainWindow):
 
     def _render_chat_and_tts(self, state: dict[str, Any]) -> None:
         oll = state.get("ollama") or {}
+        stt_model = str((state.get("stt") or {}).get("model", "Whisper"))
+        ollama_model = str(oll.get("model", "Ollama"))
+        tts_info = state.get("tts") or {}
+        tts_engine = (
+            "Chatterbox V3"
+            if str(tts_info.get("voice", "")) == "chatterbox_multilingual_v3"
+            else "Piper"
+        )
+        self._pipeline_sub.setText(f"STT ({stt_model}) → Ollama ({ollama_model}) → TTS ({tts_engine})")
+        self._chat_model_chip.setText(ollama_model)
+        self._settings_ollama_chip.setText(f"LLM: {ollama_model}")
+        voice_short = str(tts_info.get("voice", "--")).split("/")[-1].replace(".onnx", "")
+        speed_str = f"{float(tts_info.get('length_scale', 1.0)):.2f}×"
+        auto_on = bool(tts_info.get("play_audio", True))
+        self._tts_active_sub.setText(f"{voice_short} · {speed_str}")
+        self._tts_autoplay_chip.setText(f"Auto-speak: {'On' if auto_on else 'Off'}")
+        self._settings_tts_chip.setText(f"Voice: {voice_short} · {speed_str}")
         reachable = bool(oll.get("reachable"))
         self._ollama_dot.setStyleSheet(
             f"color: {'#67d9a6' if reachable else '#ee7d7d'}; font-size: 13px;"
@@ -1312,6 +1530,25 @@ class AionaMainWindow(QtWidgets.QMainWindow):
 
     def _render_logs(self, state: dict[str, Any]) -> None:
         logs = state.get("logs") or []
+        err_count = sum(1 for entry in logs if entry.get("level") == "error")
+        latest = logs[-1] if logs else None
+        summary_sig = f"{len(logs)}|{err_count}|{latest['id'] if latest else 0}"
+        if summary_sig != self._last_log_summary_sig:
+            self._last_log_summary_sig = summary_sig
+            self._log_count_chip.setText(f"{len(logs)} event" if len(logs) == 1 else f"{len(logs)} events")
+            if err_count > 0:
+                self._log_err_chip.setText(f"{err_count} error" if err_count == 1 else f"{err_count} errors")
+                self._log_err_chip.show()
+            else:
+                self._log_err_chip.hide()
+            if latest:
+                preview = f"[{str(latest.get('source', 'system')).upper()}] {latest.get('message', '')}"
+                if len(preview) > 96:
+                    preview = preview[:93] + "..."
+                self._log_preview_lbl.setText(preview)
+            else:
+                self._log_preview_lbl.setText("No events yet")
+
         query = self._log_search_text.strip().lower()
         filtered = [
             entry

@@ -25,11 +25,10 @@ except ImportError:  # pragma: no cover
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tts.chatterbox_client import (
+from tts.chatterbox_engine import (
     CHATTERBOX_SUPPORTED_LANGUAGES,
     DEFAULT_CHATTERBOX_CACHE,
-    DEFAULT_CHATTERBOX_VENV,
-    ChatterboxWorkerClient,
+    ChatterboxEngine,
     is_chatterbox_installed,
     is_chatterbox_v3_cached,
     parse_chatterbox_voice_spec,
@@ -90,7 +89,6 @@ def adapt_voice_for_language(
     voice_spec: str,
     target_language: str,
     voices_by_language: Optional[dict[str, str]] = None,
-    chatterbox_venv: Path = DEFAULT_CHATTERBOX_VENV,
 ) -> str:
     """Return a voice spec matching `target_language` while preserving engine/speaker preference."""
     lang = (target_language or "").strip().lower().split("-")[0].split("_")[0]
@@ -114,7 +112,7 @@ def adapt_voice_for_language(
         if preset_name.startswith(f"{lang}-"):
             return rel_path
 
-    if lang in CHATTERBOX_SUPPORTED_LANGUAGES and is_chatterbox_installed(chatterbox_venv):
+    if lang in CHATTERBOX_SUPPORTED_LANGUAGES and is_chatterbox_installed():
         return f"chatterbox-v3:{lang}"
 
     return voice_spec
@@ -147,38 +145,35 @@ class PiperTtsService:
     def __init__(
         self,
         voices_dir: Path = DEFAULT_VOICES_DIR,
-        chatterbox_venv: Path = DEFAULT_CHATTERBOX_VENV,
         chatterbox_cache_dir: Path = DEFAULT_CHATTERBOX_CACHE,
         chatterbox_device: str = "auto",
     ) -> None:
         self.voices_dir = voices_dir
-        self.chatterbox_venv = chatterbox_venv
         self.chatterbox_cache_dir = chatterbox_cache_dir
         self.chatterbox_device = chatterbox_device
         self._lock = threading.Lock()
         self._voice_cache: dict[Path, PiperVoice] = {}
-        self._chatterbox_clients: dict[str, ChatterboxWorkerClient] = {}
+        self._chatterbox_engines: dict[str, ChatterboxEngine] = {}
 
     def close(self) -> None:
-        """Shut down any warm Chatterbox worker subprocesses."""
+        """Release any loaded Chatterbox model instances."""
         with self._lock:
-            clients = list(self._chatterbox_clients.values())
-            self._chatterbox_clients.clear()
-        for client in clients:
-            client.close()
+            engines = list(self._chatterbox_engines.values())
+            self._chatterbox_engines.clear()
+        for engine in engines:
+            engine.close()
 
-    def _get_chatterbox_client(self, t3_model: str = "v3") -> ChatterboxWorkerClient:
+    def _get_chatterbox_engine(self, t3_model: str = "v3") -> ChatterboxEngine:
         with self._lock:
-            client = self._chatterbox_clients.get(t3_model)
-            if client is None:
-                client = ChatterboxWorkerClient(
-                    venv_dir=self.chatterbox_venv,
+            engine = self._chatterbox_engines.get(t3_model)
+            if engine is None:
+                engine = ChatterboxEngine(
                     cache_dir=self.chatterbox_cache_dir,
                     device=self.chatterbox_device,
                     t3_model=t3_model,
                 )
-                self._chatterbox_clients[t3_model] = client
-            return client
+                self._chatterbox_engines[t3_model] = engine
+            return engine
 
     def list_available_voices(self) -> list[dict[str, str | bool]]:
         """Return built-in Piper/Chatterbox presets and locally cached Piper .onnx voices."""
@@ -206,7 +201,7 @@ class PiperTtsService:
                     "downloaded": downloaded,
                 }
 
-        cb_ready = is_chatterbox_installed(self.chatterbox_venv) and is_chatterbox_v3_cached(
+        cb_ready = is_chatterbox_installed() and is_chatterbox_v3_cached(
             self.chatterbox_cache_dir
         )
         for lang_code in CHATTERBOX_UI_LANGUAGES:
@@ -290,8 +285,8 @@ class PiperTtsService:
         cb_spec = parse_chatterbox_voice_spec(voice_spec)
         if cb_spec is not None:
             t3_model, lang_id = cb_spec
-            client = self._get_chatterbox_client(t3_model=t3_model)
-            audio, sample_rate = client.synthesize(
+            engine = self._get_chatterbox_engine(t3_model=t3_model)
+            audio, sample_rate = engine.synthesize(
                 text=speak_text,
                 language_id=lang_id,
                 audio_prompt_path=audio_prompt_path,
@@ -497,12 +492,6 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help=f"Directory for cached Piper voices (default: {DEFAULT_VOICES_DIR}).",
     )
     parser.add_argument(
-        "--chatterbox-venv",
-        type=Path,
-        default=DEFAULT_CHATTERBOX_VENV,
-        help=f"Isolated Chatterbox virtual environment (default: {DEFAULT_CHATTERBOX_VENV}).",
-    )
-    parser.add_argument(
         "--chatterbox-cache-dir",
         type=Path,
         default=DEFAULT_CHATTERBOX_CACHE,
@@ -591,7 +580,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = _parse_args(argv)
     service = PiperTtsService(
         voices_dir=args.voices_dir,
-        chatterbox_venv=args.chatterbox_venv,
         chatterbox_cache_dir=args.chatterbox_cache_dir,
         chatterbox_device=args.chatterbox_device,
     )

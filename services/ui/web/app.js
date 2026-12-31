@@ -41,7 +41,21 @@
     coronaDetail: document.getElementById('corona-detail'),
     coronaOutputDb: document.getElementById('corona-output-db'),
     coronaVoiceChip: document.getElementById('corona-voice-chip'),
+    pipelineCaption: document.getElementById('pipeline-caption'),
+    chatModelChip: document.getElementById('chat-model-chip'),
+    ttsActiveCaption: document.getElementById('tts-active-caption'),
+    ttsAutoplayChip: document.getElementById('tts-autoplay-chip'),
 
+    settingsDetails: document.getElementById('settings-details'),
+    settingsWakewordChip: document.getElementById('settings-wakeword-chip'),
+    settingsOllamaChip: document.getElementById('settings-ollama-chip'),
+    settingsTtsChip: document.getElementById('settings-tts-chip'),
+
+    debugLogDetails: document.getElementById('debug-log-details'),
+    logCountChip: document.getElementById('log-count-chip'),
+    logErrorChip: document.getElementById('log-error-chip'),
+    logLatestPreview: document.getElementById('log-latest-preview'),
+    logPinOpen: document.getElementById('log-pin-open'),
     logAutoScroll: document.getElementById('log-autoscroll'),
     clearLogsBtn: document.getElementById('clear-logs-btn'),
     logFilterPills: document.getElementById('log-filter-pills'),
@@ -321,6 +335,9 @@
       (v) => v,
       (v) => v.replaceAll('_', ' ')
     );
+    if (el.settingsWakewordChip) {
+      el.settingsWakewordChip.textContent = `Wakeword: ${state.wakeword.display_name || state.wakeword.active_model || '--'}`;
+    }
   }
 
   function renderSpeakers(state) {
@@ -455,6 +472,31 @@
       el.coronaVoiceChip.textContent = `Voice: ${voiceName}`;
     }
 
+    if (el.pipelineCaption) {
+      const backend = String(tts.voice || '').toLowerCase().startsWith('chatterbox')
+        ? 'Chatterbox V3'
+        : 'Piper';
+      el.pipelineCaption.textContent = `STT (${state.stt.model}) → Ollama (${oll.model}) → TTS (${backend})`;
+    }
+    if (el.chatModelChip) {
+      el.chatModelChip.textContent = oll.model || 'Ollama';
+    }
+    if (el.settingsOllamaChip) {
+      el.settingsOllamaChip.textContent = `LLM: ${oll.model || '--'}`;
+    }
+    const voiceShort = (tts.voice || '--').split('/').pop().replace('.onnx', '');
+    const speedStr = `${Number(tts.length_scale).toFixed(2)}×`;
+    const autoOn = Boolean(tts.play_audio);
+    if (el.ttsActiveCaption) {
+      el.ttsActiveCaption.textContent = `${voiceShort} · ${speedStr}`;
+    }
+    if (el.ttsAutoplayChip) {
+      el.ttsAutoplayChip.textContent = `Auto-speak: ${autoOn ? 'On' : 'Off'}`;
+    }
+    if (el.settingsTtsChip) {
+      el.settingsTtsChip.textContent = `Voice: ${voiceShort} · ${speedStr}`;
+    }
+
     el.ttsAutoplayToggle.checked = Boolean(tts.play_audio);
     if (document.activeElement !== el.ttsSpeedRange) {
       el.ttsSpeedRange.value = String(tts.length_scale);
@@ -471,6 +513,24 @@
   }
 
   function renderLogs(state) {
+    const totalCount = state.logs.length;
+    const errCount = state.logs.filter((entry) => entry.level === 'error').length;
+    if (el.logCountChip) {
+      el.logCountChip.textContent = `${totalCount} ${totalCount === 1 ? 'event' : 'events'}`;
+    }
+    if (el.logErrorChip) {
+      el.logErrorChip.hidden = errCount === 0;
+      el.logErrorChip.textContent = `${errCount} ${errCount === 1 ? 'error' : 'errors'}`;
+    }
+    if (el.logLatestPreview) {
+      if (totalCount > 0) {
+        const latest = state.logs[totalCount - 1];
+        el.logLatestPreview.textContent = `[${latest.time}] [${latest.source.toUpperCase()}] ${latest.message}`;
+      } else {
+        el.logLatestPreview.textContent = 'Idle — auto-collapses when unused';
+      }
+    }
+
     const query = logSearchText.trim().toLowerCase();
     const filtered = state.logs.filter((entry) => {
       if (activeLogSource !== 'all' && entry.source !== activeLogSource) return false;
@@ -624,7 +684,69 @@
     apiPost('/api/tts/stop').catch((err) => alert(err.message));
   });
 
+  // Debug log auto-collapse after 45s when not hovered, focused, or pinned
+  const LOG_AUTO_COLLAPSE_MS = 45000;
+  let logCollapseTimer = null;
+  let logPointerInside = false;
+
+  function scheduleLogAutoCollapse() {
+    if (logCollapseTimer) {
+      clearTimeout(logCollapseTimer);
+      logCollapseTimer = null;
+    }
+    if (!el.debugLogDetails || !el.debugLogDetails.open) return;
+    if ((el.logPinOpen && el.logPinOpen.checked) || logPointerInside) return;
+    if (el.debugLogDetails.contains(document.activeElement)) return;
+    logCollapseTimer = setTimeout(() => {
+      if (
+        el.debugLogDetails &&
+        el.debugLogDetails.open &&
+        !(el.logPinOpen && el.logPinOpen.checked) &&
+        !logPointerInside &&
+        !el.debugLogDetails.contains(document.activeElement)
+      ) {
+        el.debugLogDetails.open = false;
+      }
+    }, LOG_AUTO_COLLAPSE_MS);
+  }
+
+  if (el.debugLogDetails) {
+    el.debugLogDetails.addEventListener('toggle', () => {
+      if (el.debugLogDetails.open) {
+        scheduleLogAutoCollapse();
+        if (el.logAutoScroll && el.logAutoScroll.checked) {
+          el.logStream.scrollTop = el.logStream.scrollHeight;
+        }
+      } else if (logCollapseTimer) {
+        clearTimeout(logCollapseTimer);
+        logCollapseTimer = null;
+      }
+    });
+    el.debugLogDetails.addEventListener('pointerenter', () => {
+      logPointerInside = true;
+      if (logCollapseTimer) clearTimeout(logCollapseTimer);
+    });
+    el.debugLogDetails.addEventListener('pointerleave', () => {
+      logPointerInside = false;
+      scheduleLogAutoCollapse();
+    });
+    el.debugLogDetails.addEventListener('focusin', () => {
+      if (logCollapseTimer) clearTimeout(logCollapseTimer);
+    });
+    el.debugLogDetails.addEventListener('focusout', () => {
+      setTimeout(scheduleLogAutoCollapse, 0);
+    });
+    for (const evtName of ['click', 'scroll', 'input']) {
+      el.debugLogDetails.addEventListener(evtName, scheduleLogAutoCollapse, { passive: true });
+    }
+  }
+
+  if (el.logPinOpen) {
+    el.logPinOpen.addEventListener('change', scheduleLogAutoCollapse);
+  }
+
   el.clearLogsBtn.addEventListener('click', () => {
+    scheduleLogAutoCollapse();
     apiPost('/api/logs/clear').catch((err) => alert(err.message));
   });
 
@@ -635,11 +757,13 @@
     for (const pill of el.logFilterPills.querySelectorAll('.pill')) {
       pill.classList.toggle('active', pill === btn);
     }
+    scheduleLogAutoCollapse();
     if (latestState) renderLogs(latestState);
   });
 
   el.logSearch.addEventListener('input', () => {
     logSearchText = el.logSearch.value;
+    scheduleLogAutoCollapse();
     if (latestState) renderLogs(latestState);
   });
 

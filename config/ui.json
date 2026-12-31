@@ -72,7 +72,6 @@
     "length_scale": 1.0,
     "noise_scale": 0.667,
     "noise_w_scale": 0.8,
-    "chatterbox_venv": ".venv_chatterbox",
     "chatterbox_cache_dir": "models/chatterbox",
     "chatterbox_device": "auto",
     "chatterbox_exaggeration": 0.5,

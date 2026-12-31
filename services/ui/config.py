@@ -113,7 +113,6 @@ class TtsConfig:
     length_scale: float = 1.0
     noise_scale: float = 0.667
     noise_w_scale: float = 0.8
-    chatterbox_venv: Path = REPO_ROOT / ".venv_chatterbox"
     chatterbox_cache_dir: Path = REPO_ROOT / "models" / "chatterbox"
     chatterbox_device: str = "auto"
     chatterbox_exaggeration: float = 0.5
@@ -274,7 +273,6 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             length_scale=float(tts.get("length_scale", 1.0)),
             noise_scale=float(tts.get("noise_scale", 0.667)),
             noise_w_scale=float(tts.get("noise_w_scale", 0.8)),
-            chatterbox_venv=resolve_repo_path(tts.get("chatterbox_venv", ".venv_chatterbox")),
             chatterbox_cache_dir=resolve_repo_path(tts.get("chatterbox_cache_dir", "models/chatterbox")),
             chatterbox_device=str(tts.get("chatterbox_device", "auto")),
             chatterbox_exaggeration=float(tts.get("chatterbox_exaggeration", 0.5)),
