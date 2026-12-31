@@ -97,6 +97,7 @@ global -> languages.<base> -> languages.<region> -> model -> model.languages.<co
    - Phrase defaults: `phrase` (`"aiona"`), `positive_variants` (supports `{phrase}` and `{Phrase}` templates; if omitted, variants are generated automatically from the resolved phrase).
    - Synthesis & augmentation: `positive_samples` (`2000`), `negative_samples` (`3000`), `augmentation_rounds` (`6`).
    - Classifier & schedule: `layer_dim` (`128`), `n_blocks` (`2`), `dropout` (`0.1`), `epochs` (`50`), `batch_size` (`128`), `lr` (`0.0003`), `max_negative_weight` (`4.0`), `target_fp_per_hour` (`0.2`), `skip_external_datasets` (`false`), `seed` (`42`).
+   - Chatterbox Multilingual V3 synthesis: `chatterbox_mode` (`"auto"`, `"on"`, or `"off"`), `chatterbox_cache_dir` (`"models/chatterbox"`), `chatterbox_device` (`"auto"`), `chatterbox_ratio` (`0.05`), `chatterbox_max_samples` (`120`, `0` for uncapped), `chatterbox_audio_prompts` (`["models/speaker/recordings"]`), `chatterbox_exaggeration` (`0.5`), `chatterbox_cfg_weight` (`0.5`), `chatterbox_temperature` (`0.8`). When `chatterbox_mode` is `"auto"`, Chatterbox automatically supplements Piper clips whenever `chatterbox-tts` is installed, weights are cached locally, and the language is supported (explicit `"chatterbox-v3:<lang>"` entries in `voices`/`extra_voices` are also supported).
 2. **`languages`** — Reusable language and region presets (e.g., `de`, `en`, `en_US`, `en_GB`). Region codes automatically inherit unset keys from their base language (e.g., `en_US` inherits `negative_phrases` and `positive_variants` from `en`):
    - `voices`: List of voice `.onnx` paths from `rhasspy/piper-voices`.
    - `phrase`: Optional language/region-specific phrase spelling (overrides `global.phrase`, unless overridden by `model.phrase`, `model.languages.<code>.phrase`, or `--phrase`).
@@ -143,7 +144,7 @@ Run the wrapper script to activate `.venv`, install/upgrade training dependencie
 ```
 
 During training, `train_model.py`:
-- Synthesizes positive and adversarial negative clips across the configured language/region weights using Piper TTS.
+- Synthesizes positive and adversarial negative clips across the configured language/region weights using Piper TTS, optionally supplemented (or replaced) by Chatterbox Multilingual V3 neural TTS with varied prosody and optional speaker reference recordings (`chatterbox_cache/` stores synthesized WAVs for instant reuse across models).
 - Augments clips with MIT environmental room impulse responses (`davidscripka/MIT_environmental_impulse_responses`), ESC-50 background noise, pitch/tempo perturbation, and microphone bandpass filtering.
 - Incorporates real speech and music negatives (`validation_set_features.npy` from `davidscripka/openwakeword_features`), reserving 30% for false-positives-per-hour (`val_fp_hr`) validation.
 - Runs 3-stage training with hard-example mining, dynamic negative-weight escalation, and top-checkpoint averaging, then exports and verifies the resulting `.onnx` model.

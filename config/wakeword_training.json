@@ -24,6 +24,17 @@
     "max_negative_weight": 4.0,
     "target_fp_per_hour": 0.2,
     "skip_external_datasets": false,
+    "chatterbox_mode": "auto",
+    "chatterbox_cache_dir": "models/chatterbox",
+    "chatterbox_device": "auto",
+    "chatterbox_ratio": 0.05,
+    "chatterbox_max_samples": 120,
+    "chatterbox_audio_prompts": [
+      "models/speaker/recordings"
+    ],
+    "chatterbox_exaggeration": 0.5,
+    "chatterbox_cfg_weight": 0.5,
+    "chatterbox_temperature": 0.8,
     "seed": 42
   },
   "languages": {

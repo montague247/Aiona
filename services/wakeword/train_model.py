@@ -1,10 +1,11 @@
 """Train custom openWakeWord ONNX wake-word models from a configuration file.
 
 Supports shared global settings alongside language- or region-specific model
-profiles (each exporting its own ONNX wake-word file), Piper TTS synthesis,
-MIT room impulse response and ESC-50 background noise augmentation, real
-speech/music negative features, multi-stage training with hard-example mining,
-and checkpoint averaging.
+profiles (each exporting its own ONNX wake-word file), Piper TTS and Chatterbox
+Multilingual V3 neural TTS synthesis (with optional speaker reference prompts and
+disk clip caching), MIT room impulse response and ESC-50 background noise
+augmentation, real speech/music negative features, multi-stage training with
+hard-example mining, and checkpoint averaging.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import copy
 from dataclasses import dataclass
+import hashlib
 import inspect
 import io
 import json
@@ -50,10 +52,23 @@ CLIP_DURATION_SECONDS = 2.0
 CLIP_SAMPLES = int(SAMPLE_RATE * CLIP_DURATION_SECONDS)  # 32,000 samples -> (16, 96) embeddings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SERVICES_DIR = REPO_ROOT / "services"
+if str(SERVICES_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVICES_DIR))
+
+from tts.chatterbox_engine import (  # noqa: E402
+    CHATTERBOX_SUPPORTED_LANGUAGES,
+    ChatterboxEngine,
+    is_chatterbox_installed,
+    is_chatterbox_v3_cached,
+    parse_chatterbox_voice_spec,
+)
+
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "wakeword_training.json"
 DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "wakeword"
 DEFAULT_VOICES_DIR = REPO_ROOT / "models" / "piper_voices"
 DEFAULT_TRAINING_DIR = REPO_ROOT / "models" / "training"
+DEFAULT_CHATTERBOX_DIR = REPO_ROOT / "models" / "chatterbox"
 
 PIPER_VOICES_REPO = "rhasspy/piper-voices"
 MIT_RIR_DATASET_REPO = "davidscripka/MIT_environmental_impulse_responses"
@@ -83,6 +98,15 @@ GLOBAL_SETTING_KEYS = {
     "target_fp_per_hour",
     "skip_external_datasets",
     "seed",
+    "chatterbox_mode",
+    "chatterbox_cache_dir",
+    "chatterbox_device",
+    "chatterbox_ratio",
+    "chatterbox_max_samples",
+    "chatterbox_audio_prompts",
+    "chatterbox_exaggeration",
+    "chatterbox_cfg_weight",
+    "chatterbox_temperature",
 }
 
 DEFAULT_GLOBALS: dict[str, Any] = {
@@ -106,6 +130,15 @@ DEFAULT_GLOBALS: dict[str, Any] = {
     "target_fp_per_hour": 0.2,
     "skip_external_datasets": False,
     "seed": 42,
+    "chatterbox_mode": "auto",
+    "chatterbox_cache_dir": "models/chatterbox",
+    "chatterbox_device": "auto",
+    "chatterbox_ratio": 0.05,
+    "chatterbox_max_samples": 120,
+    "chatterbox_audio_prompts": ["models/speaker/recordings"],
+    "chatterbox_exaggeration": 0.5,
+    "chatterbox_cfg_weight": 0.5,
+    "chatterbox_temperature": 0.8,
 }
 
 # Language-specific default negative phrases (conversational phrases + similar-sounding words)
@@ -197,6 +230,13 @@ class LanguageTargetConfig:
     voices: tuple[str, ...]
     positive_variants: tuple[str, ...]
     negative_phrases: tuple[str, ...]
+    chatterbox_mode: str = "auto"
+    chatterbox_ratio: float = 0.05
+    chatterbox_max_samples: int = 120
+    chatterbox_audio_prompts: tuple[str, ...] = ("models/speaker/recordings",)
+    chatterbox_exaggeration: float = 0.5
+    chatterbox_cfg_weight: float = 0.5
+    chatterbox_temperature: float = 0.8
 
 
 @dataclass(frozen=True)
@@ -224,6 +264,8 @@ class ModelTrainingSpec:
     skip_external_datasets: bool
     seed: int
     languages: tuple[LanguageTargetConfig, ...]
+    chatterbox_cache_dir: Path = DEFAULT_CHATTERBOX_DIR
+    chatterbox_device: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -310,6 +352,49 @@ def _base_language_code(lang_code: str) -> Optional[str]:
     return None
 
 
+def _normalize_chatterbox_mode(raw_mode: Any) -> str:
+    """Normalize chatterbox_mode values ('auto', 'on'/'true', 'off'/'false')."""
+    if isinstance(raw_mode, bool):
+        return "on" if raw_mode else "off"
+    val = str(raw_mode).strip().lower()
+    if val in {"auto", ""}:
+        return "auto"
+    if val in {"on", "true", "1", "yes", "enabled"}:
+        return "on"
+    if val in {"off", "false", "0", "no", "disabled"}:
+        return "off"
+    raise ValueError(
+        f"Invalid chatterbox_mode '{raw_mode}'. Expected 'auto', 'on'/'true', or 'off'/'false'."
+    )
+
+
+def _resolve_chatterbox_language(lang_code: str) -> Optional[str]:
+    """Map a configured language/locale (e.g. 'en_GB', 'de') to a Chatterbox language ID."""
+    lower = lang_code.strip().lower()
+    if lower in CHATTERBOX_SUPPORTED_LANGUAGES:
+        return lower
+    base = _base_language_code(lower)
+    if base and base in CHATTERBOX_SUPPORTED_LANGUAGES:
+        return base
+    return None
+
+
+def _split_language_voices(
+    voices: Iterable[str],
+) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+    """Split a voice list into (piper_voice_paths, explicit_chatterbox_specs)."""
+    piper_paths: list[str] = []
+    cb_specs: list[tuple[str, str]] = []
+    for raw in voices:
+        parsed = parse_chatterbox_voice_spec(raw)
+        if parsed is not None:
+            if parsed not in cb_specs:
+                cb_specs.append(parsed)
+        elif raw not in piper_paths:
+            piper_paths.append(raw)
+    return tuple(piper_paths), tuple(cb_specs)
+
+
 def _load_config_file(config_path: Path) -> dict[str, Any]:
     if not config_path.is_file():
         raise FileNotFoundError(f"Training configuration file not found: {config_path}")
@@ -332,7 +417,7 @@ def _resolve_language_target(
     global_cfg: dict[str, Any],
     model_entry: dict[str, Any],
     model_phrase: str,
-    cli_phrase: Optional[str],
+    cli_overrides: Optional[dict[str, Any]] = None,
 ) -> tuple[LanguageTargetConfig, Optional[float]]:
     if lang_override is None:
         lang_override = {}
@@ -353,6 +438,9 @@ def _resolve_language_target(
         if not isinstance(direct_entry, dict):
             raise ValueError(f"Language definition '{lang_code}' must be an object.")
         preset_chain.append(direct_entry)
+
+    cli_overrides = cli_overrides or {}
+    cli_phrase = cli_overrides.get("phrase")
 
     # Phrase inheritance: global -> languages.<base> -> languages.<code> -> model -> model.languages.<code> -> CLI
     resolved_phrase = model_phrase
@@ -398,7 +486,7 @@ def _resolve_language_target(
         )
 
     max_voices = global_cfg.get("max_voices")
-    for layer in [*preset_chain, model_entry, lang_override]:
+    for layer in [*preset_chain, model_entry, lang_override, cli_overrides]:
         if "max_voices" in layer and layer["max_voices"] is not None:
             max_voices = layer["max_voices"]
     if max_voices is not None:
@@ -462,6 +550,43 @@ def _resolve_language_target(
                 _expand_phrase_templates((str(p) for p in raw_extra_neg), resolved_phrase),
             )
 
+    # Chatterbox TTS inheritance: global -> languages -> model -> model.languages -> CLI
+    cb_mode: Any = global_cfg.get("chatterbox_mode", "auto")
+    cb_ratio = float(global_cfg.get("chatterbox_ratio", 0.05))
+    cb_max_samples = int(global_cfg.get("chatterbox_max_samples", 120))
+    cb_prompts_raw = global_cfg.get("chatterbox_audio_prompts") or []
+    cb_prompts = [str(p) for p in cb_prompts_raw] if isinstance(cb_prompts_raw, list) else [str(cb_prompts_raw)]
+    cb_exaggeration = float(global_cfg.get("chatterbox_exaggeration", 0.5))
+    cb_cfg_weight = float(global_cfg.get("chatterbox_cfg_weight", 0.5))
+    cb_temperature = float(global_cfg.get("chatterbox_temperature", 0.8))
+
+    for layer in [*preset_chain, model_entry, lang_override, cli_overrides]:
+        if layer.get("chatterbox_mode") is not None:
+            cb_mode = layer["chatterbox_mode"]
+        if layer.get("chatterbox_ratio") is not None:
+            cb_ratio = float(layer["chatterbox_ratio"])
+        if layer.get("chatterbox_max_samples") is not None:
+            cb_max_samples = int(layer["chatterbox_max_samples"])
+        if layer.get("chatterbox_audio_prompts") is not None:
+            raw_prompts = layer["chatterbox_audio_prompts"]
+            cb_prompts = (
+                [str(p) for p in raw_prompts]
+                if isinstance(raw_prompts, list)
+                else [str(raw_prompts)]
+            )
+        if layer.get("chatterbox_exaggeration") is not None:
+            cb_exaggeration = float(layer["chatterbox_exaggeration"])
+        if layer.get("chatterbox_cfg_weight") is not None:
+            cb_cfg_weight = float(layer["chatterbox_cfg_weight"])
+        if layer.get("chatterbox_temperature") is not None:
+            cb_temperature = float(layer["chatterbox_temperature"])
+
+    cb_mode_norm = _normalize_chatterbox_mode(cb_mode)
+    if not (0.0 <= cb_ratio <= 1.0):
+        raise ValueError(f"chatterbox_ratio for '{lang_code}' must be in [0.0, 1.0] (got {cb_ratio}).")
+    if cb_max_samples < 0:
+        raise ValueError(f"chatterbox_max_samples for '{lang_code}' must be >= 0 (got {cb_max_samples}).")
+
     return (
         LanguageTargetConfig(
             code=lang_code,
@@ -470,6 +595,13 @@ def _resolve_language_target(
             voices=voices,
             positive_variants=positive_variants,
             negative_phrases=negative_phrases,
+            chatterbox_mode=cb_mode_norm,
+            chatterbox_ratio=cb_ratio,
+            chatterbox_max_samples=cb_max_samples,
+            chatterbox_audio_prompts=tuple(dict.fromkeys(p for p in cb_prompts if p.strip())),
+            chatterbox_exaggeration=cb_exaggeration,
+            chatterbox_cfg_weight=cb_cfg_weight,
+            chatterbox_temperature=cb_temperature,
         ),
         weight,
     )
@@ -493,20 +625,24 @@ def _distribute_missing_weights(
         )
 
     each_weight = remaining / len(missing_indices)
-    finalized: list[LanguageTargetConfig] = []
-    for cfg, weight in resolved_langs:
-        final_weight = each_weight if weight is None else weight
-        finalized.append(
-            LanguageTargetConfig(
-                code=cfg.code,
-                phrase=cfg.phrase,
-                weight=final_weight,
-                voices=cfg.voices,
-                positive_variants=cfg.positive_variants,
-                negative_phrases=cfg.negative_phrases,
-            )
+    return tuple(
+        LanguageTargetConfig(
+            code=cfg.code,
+            phrase=cfg.phrase,
+            weight=each_weight if weight is None else weight,
+            voices=cfg.voices,
+            positive_variants=cfg.positive_variants,
+            negative_phrases=cfg.negative_phrases,
+            chatterbox_mode=cfg.chatterbox_mode,
+            chatterbox_ratio=cfg.chatterbox_ratio,
+            chatterbox_max_samples=cfg.chatterbox_max_samples,
+            chatterbox_audio_prompts=cfg.chatterbox_audio_prompts,
+            chatterbox_exaggeration=cfg.chatterbox_exaggeration,
+            chatterbox_cfg_weight=cfg.chatterbox_cfg_weight,
+            chatterbox_temperature=cfg.chatterbox_temperature,
         )
-    return tuple(finalized)
+        for cfg, weight in resolved_langs
+    )
 
 
 def _save_config_file(config_path: Path, data: dict[str, Any]) -> None:
@@ -709,11 +845,16 @@ def _build_training_specs(
                 global_cfg=global_cfg,
                 model_entry=entry,
                 model_phrase=phrase,
-                cli_phrase=cli_overrides.get("phrase"),
+                cli_overrides=cli_overrides,
             )
             for lang_code, lang_override in model_langs_raw.items()
         ]
         languages = _distribute_missing_weights(name, resolved_langs)
+
+        chatterbox_cache_dir = _resolve_repo_path(
+            merged.get("chatterbox_cache_dir") or DEFAULT_CHATTERBOX_DIR
+        )
+        chatterbox_device = str(merged.get("chatterbox_device") or "auto").strip() or "auto"
 
         specs.append(
             ModelTrainingSpec(
@@ -738,6 +879,8 @@ def _build_training_specs(
                 skip_external_datasets=bool(merged["skip_external_datasets"]),
                 seed=int(merged["seed"]),
                 languages=languages,
+                chatterbox_cache_dir=chatterbox_cache_dir,
+                chatterbox_device=chatterbox_device,
             )
         )
 
@@ -988,6 +1131,128 @@ def _normalize_phonemes_for_voice(
     return normalized
 
 
+def _resample_to_16k(audio: np.ndarray, orig_sr: int) -> np.ndarray:
+    """Resample mono float32 audio from orig_sr to SAMPLE_RATE (16 kHz)."""
+    if orig_sr != SAMPLE_RATE and audio.size > 0:
+        gcd = math.gcd(orig_sr, SAMPLE_RATE)
+        audio = signal.resample_poly(audio, SAMPLE_RATE // gcd, orig_sr // gcd).astype(np.float32)
+    return audio.astype(np.float32)
+
+
+def _write_pcm16_wav(path: Path, audio: np.ndarray) -> None:
+    """Write normalized mono 16 kHz float32 audio to a 16-bit PCM WAV file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = (np.clip(audio, -0.999, 0.999) * 32767.0).astype(np.int16)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(pcm.tobytes())
+
+
+def _discover_chatterbox_prompts(prompt_specs: Iterable[str]) -> list[Optional[Path]]:
+    """Collect optional speaker prompt WAV paths alongside the default neutral voice (None)."""
+    prompts: list[Optional[Path]] = [None]
+    seen: set[Path] = set()
+    for raw in prompt_specs:
+        candidate = _resolve_repo_path(raw)
+        if candidate.is_file() and candidate.suffix.lower() in {".wav", ".WAV"}:
+            if candidate not in seen:
+                seen.add(candidate)
+                prompts.append(candidate)
+        elif candidate.is_dir():
+            for wav_path in sorted(candidate.rglob("*.wav")):
+                if wav_path not in seen:
+                    try:
+                        with wave.open(str(wav_path), "rb") as wf:
+                            if wf.getnframes() / max(1, wf.getframerate()) < 0.6:
+                                continue
+                    except (wave.Error, EOFError):
+                        continue
+                    seen.add(wav_path)
+                    prompts.append(wav_path)
+    return prompts
+
+
+def _resolve_chatterbox_target(
+    lang: LanguageTargetConfig,
+    explicit_specs: tuple[tuple[str, str], ...],
+    chatterbox_cache_dir: Path,
+    has_piper: bool,
+) -> Optional[tuple[str, str]]:
+    """Return (t3_model, chatterbox_lang_id) when Chatterbox should synthesize clips for lang."""
+    mode = "on" if explicit_specs and lang.chatterbox_mode == "auto" else lang.chatterbox_mode
+    if mode == "off" or lang.chatterbox_ratio <= 0.0:
+        if not has_piper:
+            raise ValueError(
+                f"Language '{lang.code}' has no Piper voices and Chatterbox is disabled."
+            )
+        return None
+
+    if explicit_specs:
+        t3_model, cb_lang = explicit_specs[0]
+    else:
+        resolved_lang = _resolve_chatterbox_language(lang.code)
+        if resolved_lang is None:
+            if mode == "on" and not has_piper:
+                raise ValueError(
+                    f"Language '{lang.code}' is not supported by Chatterbox Multilingual V3 and has no Piper voices."
+                )
+            return None
+        t3_model, cb_lang = "v3", resolved_lang
+
+    installed = is_chatterbox_installed()
+    cached = is_chatterbox_v3_cached(chatterbox_cache_dir) if t3_model == "v3" else True
+    if mode == "auto":
+        if not (installed and cached):
+            return None
+        return t3_model, cb_lang
+
+    # Explicit mode == "on"
+    if not installed:
+        raise RuntimeError(
+            f"Chatterbox requested for '{lang.code}', but chatterbox-tts is not installed in the active .venv."
+        )
+    return t3_model, cb_lang
+
+
+def _plan_chatterbox_counts(
+    lang: LanguageTargetConfig,
+    pos_count: int,
+    neg_count: int,
+    has_piper: bool,
+    has_chatterbox: bool,
+) -> tuple[int, int]:
+    """Return (cb_pos_count, cb_neg_count) for a language target."""
+    if not has_chatterbox:
+        return 0, 0
+    if not has_piper:
+        return pos_count, neg_count
+
+    ratio = max(0.0, min(1.0, lang.chatterbox_ratio))
+    if ratio <= 0.0:
+        return 0, 0
+
+    cb_pos = int(round(pos_count * ratio)) if pos_count > 0 else 0
+    cb_neg = int(round(neg_count * ratio)) if neg_count > 0 else 0
+    if pos_count > 0 and cb_pos == 0:
+        cb_pos = 1
+    if neg_count > 0 and cb_neg == 0:
+        cb_neg = 1
+
+    cap = lang.chatterbox_max_samples
+    if cap > 0 and (cb_pos + cb_neg) > cap:
+        if pos_count > 0 and neg_count > 0:
+            cb_pos = min(cb_pos, max(1, cap // 2))
+            cb_neg = min(cb_neg, max(0, cap - cb_pos))
+        elif pos_count > 0:
+            cb_pos = min(cb_pos, cap)
+        else:
+            cb_neg = min(cb_neg, cap)
+
+    return min(cb_pos, pos_count), min(cb_neg, neg_count)
+
+
 def _synthesize_piper_audio(
     voice: PiperVoice,
     text: str,
@@ -1039,11 +1304,50 @@ def _synthesize_piper_audio(
             pcm = np.frombuffer(wav_file.readframes(wav_file.getnframes()), dtype=np.int16)
         audio = pcm.astype(np.float32) / 32768.0
 
-    if orig_sr != SAMPLE_RATE and audio.size > 0:
-        gcd = math.gcd(orig_sr, SAMPLE_RATE)
-        audio = signal.resample_poly(audio, SAMPLE_RATE // gcd, orig_sr // gcd).astype(np.float32)
+    return _trim_silence(_resample_to_16k(audio, orig_sr))
 
-    return _trim_silence(audio)
+
+def _synthesize_chatterbox_audio(
+    engine: ChatterboxEngine,
+    text: str,
+    language_id: str,
+    t3_model: str,
+    clip_cache_dir: Path,
+    audio_prompt_path: Optional[Path],
+    exaggeration: float,
+    cfg_weight: float,
+    temperature: float,
+    slot_idx: int,
+) -> np.ndarray:
+    """Synthesize (or load cached) 16 kHz float32 mono speech via Chatterbox Multilingual TTS."""
+    prompt_key = audio_prompt_path.name if audio_prompt_path is not None else "default"
+    digest = hashlib.sha256(
+        (
+            f"{t3_model}|{language_id}|{text}|{prompt_key}|"
+            f"{exaggeration:.2f}|{cfg_weight:.2f}|{temperature:.2f}|{slot_idx}"
+        ).encode("utf-8")
+    ).hexdigest()
+    cached_wav = clip_cache_dir / f"{digest}.wav"
+    if cached_wav.is_file():
+        try:
+            loaded = _read_wav_as_float32_16k(cached_wav)
+            if loaded.size >= int(0.15 * SAMPLE_RATE):
+                return loaded
+        except (wave.Error, EOFError, ValueError):
+            pass
+
+    audio, orig_sr = engine.synthesize(
+        text=text,
+        language_id=language_id,
+        audio_prompt_path=audio_prompt_path,
+        exaggeration=exaggeration,
+        cfg_weight=cfg_weight,
+        temperature=temperature,
+    )
+    trimmed = _trim_silence(_resample_to_16k(audio, orig_sr))
+    if trimmed.size >= int(0.15 * SAMPLE_RATE):
+        _write_pcm16_wav(cached_wav, trimmed)
+    return trimmed
 
 
 def _trim_silence(audio: np.ndarray, threshold: float = 0.01) -> np.ndarray:
@@ -1081,18 +1385,20 @@ def _allocate_counts(total: int, languages: tuple[LanguageTargetConfig, ...]) ->
 def _generate_base_tts_clips(
     spec: ModelTrainingSpec,
     voices_by_lang: dict[str, list[PiperVoice]],
+    chatterbox_by_lang: dict[str, tuple[ChatterboxEngine, str, str, list[Optional[Path]]]],
     rng: random.Random,
 ) -> list[SynthesizedClip]:
-    """Synthesize positive and negative speech clips across all configured languages/regions."""
+    """Synthesize positive and negative speech clips via Piper and optional Chatterbox TTS."""
     clips: list[SynthesizedClip] = []
     length_scales = (0.74, 0.85, 0.94, 1.0, 1.08, 1.18, 1.32)
     noise_scales = (0.45, 0.60, 0.667, 0.80, 0.92)
     noise_w_scales = (0.50, 0.70, 0.85, 1.0)
+    clip_cache_dir = spec.training_dir / "chatterbox_cache"
 
     pos_counts = _allocate_counts(spec.positive_samples, spec.languages)
     neg_counts = _allocate_counts(spec.negative_samples, spec.languages)
 
-    def synthesize_batch(
+    def synthesize_piper_batch(
         voices: list[PiperVoice],
         phrases: tuple[str, ...],
         count: int,
@@ -1118,23 +1424,92 @@ def _generate_base_tts_clips(
             if audio.size >= int(0.15 * SAMPLE_RATE):
                 clips.append(SynthesizedClip(audio=audio, label=label, language=language))
 
+    def synthesize_chatterbox_batch(
+        lang_cfg: LanguageTargetConfig,
+        phrases: tuple[str, ...],
+        count: int,
+        label: int,
+        desc: str,
+    ) -> None:
+        entry = chatterbox_by_lang.get(lang_cfg.code)
+        if count <= 0 or entry is None or not phrases:
+            return
+        engine, t3_model, cb_lang, prompts = entry
+        exags = (
+            max(0.25, lang_cfg.chatterbox_exaggeration - 0.15),
+            lang_cfg.chatterbox_exaggeration,
+            min(0.95, lang_cfg.chatterbox_exaggeration + 0.20),
+        )
+        cfgs = (
+            max(0.25, lang_cfg.chatterbox_cfg_weight - 0.15),
+            lang_cfg.chatterbox_cfg_weight,
+            min(0.85, lang_cfg.chatterbox_cfg_weight + 0.15),
+        )
+        temps = (
+            max(0.45, lang_cfg.chatterbox_temperature - 0.15),
+            lang_cfg.chatterbox_temperature,
+            min(1.10, lang_cfg.chatterbox_temperature + 0.15),
+        )
+        prompt_pool = prompts or [None]
+        for idx in tqdm(range(count), desc=desc):
+            phrase = phrases[idx % len(phrases)]
+            prompt_path = prompt_pool[idx % len(prompt_pool)]
+            audio = _synthesize_chatterbox_audio(
+                engine=engine,
+                text=phrase,
+                language_id=cb_lang,
+                t3_model=t3_model,
+                clip_cache_dir=clip_cache_dir,
+                audio_prompt_path=prompt_path,
+                exaggeration=exags[idx % len(exags)],
+                cfg_weight=cfgs[(idx // len(exags)) % len(cfgs)],
+                temperature=temps[(idx // (len(exags) * len(cfgs))) % len(temps)],
+                slot_idx=idx,
+            )
+            if audio.size >= int(0.15 * SAMPLE_RATE):
+                clips.append(SynthesizedClip(audio=audio, label=label, language=lang_cfg.code))
+
     for lang in spec.languages:
-        voices = voices_by_lang[lang.code]
-        synthesize_batch(
+        voices = voices_by_lang.get(lang.code, [])
+        cb_entry = chatterbox_by_lang.get(lang.code)
+        total_pos = pos_counts[lang.code]
+        total_neg = neg_counts[lang.code]
+        cb_pos, cb_neg = _plan_chatterbox_counts(
+            lang=lang,
+            pos_count=total_pos,
+            neg_count=total_neg,
+            has_piper=bool(voices),
+            has_chatterbox=cb_entry is not None,
+        )
+        synthesize_piper_batch(
             voices,
             lang.positive_variants,
-            pos_counts[lang.code],
+            total_pos - cb_pos,
             label=1,
             language=lang.code,
-            desc=f"[{spec.name}] Synthesizing {lang.code} positives",
+            desc=f"[{spec.name}] Piper {lang.code} positives",
         )
-        synthesize_batch(
+        synthesize_chatterbox_batch(
+            lang,
+            lang.positive_variants,
+            cb_pos,
+            label=1,
+            desc=f"[{spec.name}] Chatterbox {lang.code} positives",
+        )
+        synthesize_piper_batch(
             voices,
             lang.negative_phrases,
-            neg_counts[lang.code],
+            total_neg - cb_neg,
             label=0,
             language=lang.code,
-            desc=f"[{spec.name}] Synthesizing {lang.code} negatives",
+            desc=f"[{spec.name}] Piper {lang.code} negatives",
+        )
+        synthesize_chatterbox_batch(
+            lang,
+            lang.negative_phrases,
+            cb_neg,
+            label=0,
+            desc=f"[{spec.name}] Chatterbox {lang.code} negatives",
         )
 
     return clips
@@ -1551,6 +1926,7 @@ def _train_single_model(
     spec: ModelTrainingSpec,
     shared_cache: dict[tuple[Path, bool], dict[str, Any]],
     voice_cache: dict[Path, PiperVoice],
+    chatterbox_cache: dict[tuple[Path, str, str], ChatterboxEngine],
 ) -> None:
     """Train and export one model according to its resolved ModelTrainingSpec."""
     random.seed(spec.seed)
@@ -1566,10 +1942,37 @@ def _train_single_model(
     )
 
     melspec_path, embedding_path = _ensure_shared_oww_models(spec.models_dir)
-    voices_by_lang = {
-        lang.code: _load_piper_voices(lang.voices, spec.voices_dir, lang.code, voice_cache)
-        for lang in spec.languages
-    }
+    voices_by_lang: dict[str, list[PiperVoice]] = {}
+    chatterbox_by_lang: dict[str, tuple[ChatterboxEngine, str, str, list[Optional[Path]]]] = {}
+    for lang in spec.languages:
+        piper_paths, explicit_cb = _split_language_voices(lang.voices)
+        voices_by_lang[lang.code] = _load_piper_voices(
+            piper_paths, spec.voices_dir, lang.code, voice_cache
+        )
+        cb_target = _resolve_chatterbox_target(
+            lang=lang,
+            explicit_specs=explicit_cb,
+            chatterbox_cache_dir=spec.chatterbox_cache_dir,
+            has_piper=bool(piper_paths),
+        )
+        if cb_target is not None:
+            t3_model, cb_lang = cb_target
+            cb_key = (spec.chatterbox_cache_dir, spec.chatterbox_device, t3_model)
+            cb_engine = chatterbox_cache.get(cb_key)
+            if cb_engine is None:
+                cb_engine = ChatterboxEngine(
+                    cache_dir=spec.chatterbox_cache_dir,
+                    device=spec.chatterbox_device,
+                    t3_model=t3_model,
+                )
+                chatterbox_cache[cb_key] = cb_engine
+            prompts = _discover_chatterbox_prompts(lang.chatterbox_audio_prompts)
+            chatterbox_by_lang[lang.code] = (cb_engine, t3_model, cb_lang, prompts)
+            print(
+                f"Enabled Chatterbox ({t3_model}, lang='{cb_lang}', ratio={lang.chatterbox_ratio:.2f}, "
+                f"max_samples={lang.chatterbox_max_samples}, prompts={len(prompts)}) for '{lang.code}'",
+                flush=True,
+            )
 
     cache_key = (spec.training_dir, spec.skip_external_datasets)
     if cache_key not in shared_cache:
@@ -1584,7 +1987,7 @@ def _train_single_model(
     real_neg_train, real_fp_val = shared_cache[cache_key]["fp_features"]
 
     rng = random.Random(spec.seed)
-    base_clips = _generate_base_tts_clips(spec, voices_by_lang, rng)
+    base_clips = _generate_base_tts_clips(spec, voices_by_lang, chatterbox_by_lang, rng)
 
     rng.shuffle(base_clips)
     val_split = max(20, len(base_clips) // 5)
@@ -1701,6 +2104,44 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=None,
         help="Skip downloading MIT RIR, ESC-50 noise, and validation_set_features.npy",
     )
+    parser.add_argument(
+        "--chatterbox",
+        dest="chatterbox_mode",
+        choices=("auto", "on", "off"),
+        default=None,
+        help="Chatterbox Multilingual TTS integration mode: auto (when installed & cached), on, or off",
+    )
+    parser.add_argument(
+        "--chatterbox-ratio",
+        type=float,
+        default=None,
+        help="Fraction [0.0-1.0] of base clips per supported language synthesized via Chatterbox",
+    )
+    parser.add_argument(
+        "--chatterbox-max-samples",
+        type=int,
+        default=None,
+        help="Max Chatterbox base clips (pos + neg) per language when combined with Piper (0 = uncapped)",
+    )
+    parser.add_argument(
+        "--chatterbox-cache-dir",
+        type=Path,
+        default=None,
+        help="Override Chatterbox Multilingual V3 HuggingFace model cache directory",
+    )
+    parser.add_argument(
+        "--chatterbox-device",
+        type=str,
+        default=None,
+        help="Torch device for Chatterbox synthesis (auto, cpu, mps, cuda)",
+    )
+    parser.add_argument(
+        "--chatterbox-audio-prompt",
+        dest="chatterbox_audio_prompts",
+        action="append",
+        default=None,
+        help="WAV file or directory of reference voice clips for Chatterbox cloning (repeatable)",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Override random seed")
     return parser.parse_args(argv)
 
@@ -1726,6 +2167,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         "max_negative_weight": args.max_negative_weight,
         "target_fp_per_hour": args.target_fp_per_hour,
         "skip_external_datasets": args.skip_external_datasets,
+        "chatterbox_mode": args.chatterbox_mode,
+        "chatterbox_ratio": args.chatterbox_ratio,
+        "chatterbox_max_samples": args.chatterbox_max_samples,
+        "chatterbox_cache_dir": args.chatterbox_cache_dir,
+        "chatterbox_device": args.chatterbox_device,
+        "chatterbox_audio_prompts": args.chatterbox_audio_prompts,
         "seed": args.seed,
     }
 
@@ -1762,8 +2209,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     shared_cache: dict[tuple[Path, bool], dict[str, Any]] = {}
     voice_cache: dict[Path, PiperVoice] = {}
-    for spec in specs:
-        _train_single_model(spec, shared_cache, voice_cache)
+    chatterbox_cache: dict[tuple[Path, str, str], ChatterboxEngine] = {}
+    try:
+        for spec in specs:
+            _train_single_model(spec, shared_cache, voice_cache, chatterbox_cache)
+    finally:
+        for cb_engine in chatterbox_cache.values():
+            cb_engine.close()
 
     return 0
 
