@@ -50,8 +50,13 @@ from speaker.register import (
     SELF_CONSISTENCY_WARN_THRESHOLD,
     _select_prompts,
 )
-from tts.speak import PiperTtsService, adapt_voice_for_language, infer_voice_language
-from ui.config import UiConfig
+from tts.speak import (
+    PiperTtsService,
+    VOICE_PRESETS,
+    adapt_voice_for_language,
+    infer_voice_language,
+)
+from ui.config import UiConfig, save_ui_config_updates
 from ui.ollama_client import OllamaClient
 from ui.stt import WhisperSttEngine
 from wakeword.test_model import (
@@ -274,10 +279,10 @@ class AionaUiEngine:
         self._audio_dbfs = -120.0
 
         # Wakeword state
-        self._wakeword_name = config.wakeword.model
+        self._wakeword_name = self._normalize_wakeword_id(config.wakeword.model)
         self._wakeword_model = None
         self._wakeword_key = ""
-        self._wakeword_display = config.wakeword.model
+        self._wakeword_display = self._wakeword_name
 
         # Speaker identification state
         self._speaker_model_id = config.speaker.model
@@ -314,7 +319,7 @@ class AionaUiEngine:
             chatterbox_cache_dir=config.tts.chatterbox_cache_dir,
             chatterbox_device=config.tts.chatterbox_device,
         )
-        self._tts_voice = config.tts.voice
+        self._tts_voice = VOICE_PRESETS.get(config.tts.voice.strip(), config.tts.voice.strip())
         self._tts_voice_pinned = False
         self._tts_length_scale = config.tts.length_scale
         self._tts_play_enabled = config.tts.play_audio
@@ -412,11 +417,46 @@ class AionaUiEngine:
                 thread.join(timeout=2.0)
         self._tts.close()
 
+    def _normalize_wakeword_id(self, raw_model: str) -> str:
+        """Normalize custom ONNX paths inside wakeword.models_dir to portable stems (e.g. 'aiona')."""
+        spec = (raw_model or "").strip()
+        if not spec:
+            return "aiona"
+        path = Path(spec).expanduser()
+        if path.suffix.lower() == ".onnx":
+            try:
+                resolved_dir = self.config.wakeword.models_dir.expanduser().resolve()
+                resolved_path = (
+                    path.resolve() if path.is_absolute() else (resolved_dir / path).resolve()
+                )
+                if resolved_path.parent == resolved_dir:
+                    return resolved_path.stem
+            except OSError:
+                pass
+        return spec
+
+    def _available_wakeword_ids(self) -> list[str]:
+        """Return portable wakeword identifiers matching config/ui.json conventions."""
+        raw_models = list_wakeword_models(self.config.wakeword.models_dir)
+        normalized = [self._normalize_wakeword_id(m) for m in raw_models]
+        return list(dict.fromkeys(normalized))
+
+    def _persist_config(self, updates: dict[str, Any]) -> None:
+        try:
+            save_ui_config_updates(self.config.config_path, updates)
+        except Exception as exc:
+            self.add_log(
+                "system",
+                f"Failed to save UI settings to {self.config.config_path.name}: {exc}",
+                level="warn",
+            )
+
     def _init_wakeword(self, model_name: str) -> None:
-        paths = download_wake_word_models(model_name, self.config.wakeword.models_dir)
+        portable_name = self._normalize_wakeword_id(model_name)
+        paths = download_wake_word_models(portable_name, self.config.wakeword.models_dir)
         model, model_key = load_wake_word_model(paths)
         with self._lock:
-            self._wakeword_name = model_name
+            self._wakeword_name = portable_name
             self._wakeword_model = model
             self._wakeword_key = model_key
             self._wakeword_display = paths.display_name
@@ -612,7 +652,7 @@ class AionaUiEngine:
                     "active_model": self._wakeword_name,
                     "display_name": self._wakeword_display,
                     "threshold": self.config.wakeword.threshold,
-                    "available_models": list_wakeword_models(self.config.wakeword.models_dir),
+                    "available_models": self._available_wakeword_ids(),
                 },
                 "speaker": {
                     "model": self._speaker_model_id,
@@ -685,15 +725,17 @@ class AionaUiEngine:
         return self.get_state()
 
     def set_wakeword_model(self, model_name: str) -> dict[str, Any]:
-        """Load and activate a different openWakeWord model."""
+        """Load, activate, and persist a different openWakeWord model."""
         self._init_wakeword(model_name)
+        self._persist_config({"wakeword": {"model": self._wakeword_name}})
         self._notify_subscribers()
         return self.get_state()
 
     def set_ollama_model(self, model_name: str) -> dict[str, Any]:
-        """Select the active local Ollama model."""
+        """Select and persist the active local Ollama model."""
         with self._lock:
             self._ollama_model = model_name.strip()
+        self._persist_config({"ollama": {"model": self._ollama_model}})
         self.add_log("system", f"Selected Ollama model '{self._ollama_model}'.")
         self._notify_subscribers()
         return self.get_state()
@@ -705,16 +747,22 @@ class AionaUiEngine:
         play_audio: Optional[bool] = None,
         pinned: Optional[bool] = None,
     ) -> dict[str, Any]:
-        """Update active TTS playback/voice settings."""
+        """Update and persist active TTS playback/voice settings."""
+        tts_updates: dict[str, Any] = {}
         with self._lock:
             if voice is not None:
-                self._tts_voice = voice.strip()
+                self._tts_voice = VOICE_PRESETS.get(voice.strip(), voice.strip())
+                tts_updates["voice"] = self._tts_voice
             if length_scale is not None:
-                self._tts_length_scale = max(0.5, min(2.0, float(length_scale)))
+                self._tts_length_scale = round(max(0.5, min(2.0, float(length_scale))), 2)
+                tts_updates["length_scale"] = self._tts_length_scale
             if play_audio is not None:
                 self._tts_play_enabled = bool(play_audio)
+                tts_updates["play_audio"] = self._tts_play_enabled
             if pinned is not None:
                 self._tts_voice_pinned = bool(pinned)
+        if tts_updates:
+            self._persist_config({"tts": tts_updates})
         self._notify_subscribers()
         return self.get_state()
 
@@ -781,7 +829,7 @@ class AionaUiEngine:
                 detected,
                 voices_by_language=self.config.tts.voices_by_language,
             )
-            if detected
+            if (detected and self.config.tts.auto_select_voice_by_language)
             else base_voice
         )
         chosen_speed = self._tts_length_scale if length_scale is None else float(length_scale)
@@ -1018,7 +1066,7 @@ class AionaUiEngine:
     ) -> None:
         base_voice = voice_spec if voice_spec is not None else self._tts_voice
         target_lang = language_hint or detect_text_language(text) or ""
-        if voice_spec is None and target_lang:
+        if voice_spec is None and target_lang and self.config.tts.auto_select_voice_by_language:
             chosen_voice = adapt_voice_for_language(
                 base_voice,
                 target_lang,

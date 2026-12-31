@@ -980,7 +980,7 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         ww_lbl = QtWidgets.QLabel("WAKEWORD MODEL")
         ww_lbl.setObjectName("MutedLabel")
         self._wakeword_combo = QtWidgets.QComboBox()
-        self._wakeword_combo.currentTextChanged.connect(self._on_wakeword_changed)
+        self._wakeword_combo.currentIndexChanged.connect(self._on_wakeword_changed)
         ww_col.addWidget(ww_lbl)
         ww_col.addWidget(self._wakeword_combo)
         body_layout.addLayout(ww_col, 1)
@@ -1014,7 +1014,7 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         self._tts_speed_lbl = QtWidgets.QLabel("1.00×")
         self._tts_speed_lbl.setObjectName("MutedLabel")
         self._tts_speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._tts_speed_slider.setRange(60, 160)
+        self._tts_speed_slider.setRange(50, 200)
         self._tts_speed_slider.setValue(100)
         self._tts_speed_slider.valueChanged.connect(
             lambda v: self._tts_speed_lbl.setText(f"{v / 100.0:.2f}×")
@@ -1134,14 +1134,15 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         target = "active" if mode == "standby" else "standby"
         self._handle_action(lambda: self._engine.set_mode(target))
 
-    def _on_wakeword_changed(self, text: str) -> None:
-        if self._syncing_controls or not text:
+    def _on_wakeword_changed(self, idx: int) -> None:
+        if self._syncing_controls or idx < 0:
             return
-        model_id = str(self._wakeword_combo.currentData() or text)
-        threading.Thread(
-            target=lambda: self._engine.set_wakeword_model(model_id),
-            daemon=True,
-        ).start()
+        model_id = str(self._wakeword_combo.itemData(idx) or self._wakeword_combo.currentText() or "")
+        if model_id:
+            threading.Thread(
+                target=lambda: self._engine.set_wakeword_model(model_id),
+                daemon=True,
+            ).start()
 
     def _on_ollama_changed(self, model_name: str) -> None:
         if self._syncing_controls or not model_name:
@@ -1308,7 +1309,9 @@ class AionaMainWindow(QtWidgets.QMainWindow):
             self._toggle_mode_btn.setText("Registering")
             self._toggle_mode_btn.setEnabled(False)
         else:
-            self._subtitle_lbl.setText(f"Active · {phase} (auto-standby on 5m idle)")
+            timeout_s = max(1, int(round(float(state.get("inactivity_timeout_seconds") or 60))))
+            timeout_lbl = f"{timeout_s // 60}m" if timeout_s % 60 == 0 else f"{timeout_s}s"
+            self._subtitle_lbl.setText(f"Active · {phase} (auto-standby on {timeout_lbl} idle)")
             self._toggle_mode_btn.setText("Standby")
             self._toggle_mode_btn.setEnabled(True)
 
@@ -1453,7 +1456,7 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         tts_info = state.get("tts") or {}
         tts_engine = (
             "Chatterbox V3"
-            if str(tts_info.get("voice", "")) == "chatterbox_multilingual_v3"
+            if str(tts_info.get("voice", "")).lower().startswith("chatterbox")
             else "Piper"
         )
         self._pipeline_sub.setText(f"STT ({stt_model}) → Ollama ({ollama_model}) → TTS ({tts_engine})")

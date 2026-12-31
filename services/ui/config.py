@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
+import threading
 from typing import Any, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_UI_CONFIG_PATH = REPO_ROOT / "config" / "ui.json"
+_CONFIG_WRITE_LOCK = threading.Lock()
 
 
 def resolve_repo_path(path_value: str | Path) -> Path:
@@ -28,7 +31,7 @@ class ServerConfig:
 
 @dataclass(frozen=True)
 class SessionConfig:
-    inactivity_timeout_seconds: float = 300.0
+    inactivity_timeout_seconds: float = 60.0
     start_in_standby: bool = True
     audio_device: Optional[str | int] = None
     pause_mic_during_tts: bool = True
@@ -209,7 +212,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             open_browser=bool(srv.get("open_browser", True)),
         ),
         session=SessionConfig(
-            inactivity_timeout_seconds=float(ses.get("inactivity_timeout_seconds", 300.0)),
+            inactivity_timeout_seconds=float(ses.get("inactivity_timeout_seconds", 60.0)),
             start_in_standby=bool(ses.get("start_in_standby", True)),
             audio_device=ses.get("audio_device"),
             pause_mic_during_tts=bool(ses.get("pause_mic_during_tts", True)),
@@ -292,3 +295,33 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             max_log_entries=int(disp.get("max_log_entries", 500)),
         ),
     )
+
+
+def _deep_merge_dict(target: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    for key, val in updates.items():
+        if isinstance(val, dict) and isinstance(target.get(key), dict):
+            _deep_merge_dict(target[key], val)
+        else:
+            target[key] = val
+    return target
+
+
+def save_ui_config_updates(config_path: Path, updates: dict[str, Any]) -> None:
+    """Thread-safely merge updated settings into config/ui.json (atomic write)."""
+    resolved = config_path.expanduser().resolve()
+    with _CONFIG_WRITE_LOCK:
+        existing: dict[str, Any] = {}
+        if resolved.is_file():
+            with open(resolved, "r", encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            if isinstance(loaded, dict):
+                existing = loaded
+
+        merged = _deep_merge_dict(existing, updates)
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = resolved.with_name(f".{resolved.name}.tmp")
+        tmp_path.write_text(
+            json.dumps(merged, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, resolved)

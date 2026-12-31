@@ -97,7 +97,7 @@ global -> languages.<base> -> languages.<region> -> model -> model.languages.<co
    - Phrase defaults: `phrase` (`"aiona"`), `positive_variants` (supports `{phrase}` and `{Phrase}` templates; if omitted, variants are generated automatically from the resolved phrase).
    - Synthesis & augmentation: `positive_samples` (`2000`), `negative_samples` (`3000`), `augmentation_rounds` (`6`).
    - Classifier & schedule: `layer_dim` (`128`), `n_blocks` (`2`), `dropout` (`0.1`), `epochs` (`50`), `batch_size` (`128`), `lr` (`0.0003`), `max_negative_weight` (`4.0`), `target_fp_per_hour` (`0.2`), `skip_external_datasets` (`false`), `seed` (`42`).
-   - Chatterbox Multilingual V3 synthesis: `chatterbox_mode` (`"auto"`, `"on"`, or `"off"`), `chatterbox_cache_dir` (`"models/chatterbox"`), `chatterbox_device` (`"auto"`), `chatterbox_ratio` (`0.05`), `chatterbox_max_samples` (`120`, `0` for uncapped), `chatterbox_audio_prompts` (`["models/speaker/recordings"]`), `chatterbox_exaggeration` (`0.5`), `chatterbox_cfg_weight` (`0.5`), `chatterbox_temperature` (`0.8`). When `chatterbox_mode` is `"auto"`, Chatterbox automatically supplements Piper clips whenever `chatterbox-tts` is installed, weights are cached locally, and the language is supported (explicit `"chatterbox-v3:<lang>"` entries in `voices`/`extra_voices` are also supported).
+   - Chatterbox Multilingual V3 synthesis: `chatterbox_mode` (`"auto"`, `"on"`, or `"off"`), `chatterbox_cache_dir` (`"models/chatterbox"`), `chatterbox_device` (`"auto"`), `chatterbox_ratio` (`0.05`), `chatterbox_max_samples` (`120`, `0` for uncapped), `chatterbox_audio_prompts` (`["models/speaker/recordings"]`), `chatterbox_female_weight` (`0.75`, blending generated female reference voices into the Chatterbox prompt pool), `chatterbox_exaggeration` (`0.5`), `chatterbox_cfg_weight` (`0.5`), `chatterbox_temperature` (`0.8`). When `chatterbox_mode` is `"auto"`, Chatterbox automatically supplements Piper clips whenever `chatterbox-tts` is installed, weights are cached locally, and the language is supported (explicit `"chatterbox-v3:<lang>"` entries in `voices`/`extra_voices` are also supported).
 2. **`languages`** — Reusable language and region presets (e.g., `de`, `en`, `en_US`, `en_GB`). Region codes automatically inherit unset keys from their base language (e.g., `en_US` inherits `negative_phrases` and `positive_variants` from `en`):
    - `voices`: List of voice `.onnx` paths from `rhasspy/piper-voices`.
    - `phrase`: Optional language/region-specific phrase spelling (overrides `global.phrase`, unless overridden by `model.phrase`, `model.languages.<code>.phrase`, or `--phrase`).
@@ -279,7 +279,7 @@ Chatterbox Multilingual V3 can also be selected directly in the Web/PySide6 UI v
 Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.json)) to launch either the Web UI (`--ui web`, default) or the native desktop **PySide6** UI (`--ui pyside6` / `--ui desktop`):
 
 ```bash
-# Launch Web UI (defaults to standby listening for wake word 'aiona', 5-minute inactivity timeout)
+# Launch Web UI (defaults to standby listening for wake word 'aiona', 1-minute inactivity timeout)
 ./scripts/ui.sh
 
 # Launch native PySide6 desktop UI
@@ -294,7 +294,7 @@ Use [scripts/ui.sh](scripts/ui.sh) (configured via [config/ui.json](config/ui.js
 
 Both UIs share the same backend orchestration and include:
 - **Output Voice Corona Visualization**: Real-time radial corona visualizer (HTML5 `<canvas>` in Web UI, custom `QPainter` widget in PySide6) driven by live TTS output FFT frequency bands and loudness.
-- **Standby & 5-Minute Timeout**: Waits for `aiona` (or any selected wake-word model) and returns automatically to standby after 5 minutes of inactivity.
+- **Standby & 1-Minute Timeout**: Waits for `aiona` (or any selected wake-word model) and returns automatically to standby after 1 minute of inactivity (`inactivity_timeout_seconds` in [config/ui.json](config/ui.json); runtime UI changes to wakeword, Ollama model, and TTS settings also persist back to `config/ui.json`).
 - **Continuous Speaker Identification**: Highlights the live and recently detected speakers with similarity scores and margins.
 - **Guided Speaker Registration**: Modal wizard (`Register User`) to enroll new voice profiles directly through the UI.
 - **STT → Ollama → TTS Pipeline**: Transcribes spoken utterances with `sherpa-onnx` Whisper, sends them with speaker attribution to local Ollama, and speaks replies via [services/tts](services/tts).

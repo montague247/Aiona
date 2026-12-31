@@ -5,7 +5,7 @@
     "open_browser": true
   },
   "session": {
-    "inactivity_timeout_seconds": 300,
+    "inactivity_timeout_seconds": 60,
     "start_in_standby": true,
     "audio_device": null,
     "pause_mic_during_tts": true

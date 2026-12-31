@@ -281,6 +281,11 @@
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
+  function formatIdleDuration(seconds) {
+    const s = Math.max(1, Math.round(Number(seconds || 60)));
+    return s % 60 === 0 ? `${s / 60}m` : `${s}s`;
+  }
+
   function syncSelectOptions(selectEl, items, currentValue, getValue, getLabel) {
     const sig = items.map((item) => getValue(item)).join('|');
     if (selectEl.dataset.sig !== sig) {
@@ -317,7 +322,7 @@
       el.toggleModeBtn.textContent = 'Registering';
       el.toggleModeBtn.disabled = true;
     } else {
-      el.subStatus.textContent = `Active · ${phase} (auto-standby on 5m idle)`;
+      el.subStatus.textContent = `Active · ${phase} (auto-standby on ${formatIdleDuration(state.inactivity_timeout_seconds)} idle)`;
       el.toggleModeBtn.textContent = 'Standby';
       el.toggleModeBtn.disabled = false;
     }

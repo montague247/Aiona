@@ -112,6 +112,7 @@ class ChatterboxEngine:
         self.t3_model = t3_model
         self._lock = threading.Lock()
         self._model: Optional[Any] = None
+        self._builtin_conds: Optional[Any] = None
         self._active_device: Optional[str] = None
 
     def _ensure_model(self) -> Any:
@@ -169,6 +170,7 @@ class ChatterboxEngine:
                 self._active_device = "cpu"
             else:
                 raise
+        self._builtin_conds = getattr(self._model, "conds", None)
         return self._model
 
     def synthesize(
@@ -182,7 +184,7 @@ class ChatterboxEngine:
     ) -> tuple[np.ndarray, int]:
         """Synthesize text directly in-process and return (float32 mono audio, sample_rate)."""
         prompt_str: Optional[str] = None
-        if audio_prompt_path:
+        if audio_prompt_path and str(audio_prompt_path).strip().lower() not in {"none", "builtin"}:
             prompt_resolved = Path(audio_prompt_path).expanduser().resolve()
             if not prompt_resolved.is_file():
                 raise FileNotFoundError(f"Reference audio prompt not found: {prompt_resolved}")
@@ -190,6 +192,8 @@ class ChatterboxEngine:
 
         with self._lock:
             model = self._ensure_model()
+            if prompt_str is None and self._builtin_conds is not None:
+                model.conds = self._builtin_conds
             wav_tensor = model.generate(
                 text=text,
                 language_id=language_id.strip().lower(),
@@ -208,3 +212,4 @@ class ChatterboxEngine:
     def close(self) -> None:
         with self._lock:
             self._model = None
+            self._builtin_conds = None

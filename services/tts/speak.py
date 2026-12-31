@@ -54,6 +54,39 @@ VOICE_PRESETS: dict[str, str] = {
 DEFAULT_VOICE = VOICE_PRESETS["de-thorsten"]
 CHATTERBOX_UI_LANGUAGES = ("de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "zh")
 
+# Female Piper reference voices used to synthesize cached female prompts for Chatterbox.
+# Ordered by preference per language (verified >= 190 Hz female F0 with Chatterbox Multilingual V3).
+CHATTERBOX_FEMALE_PROMPT_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
+    "de": (
+        (
+            "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
+        ),
+        (
+            "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural female voice.",
+        ),
+        (
+            "en/en_US/amy/medium/en_US-amy-medium.onnx",
+            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
+        ),
+    ),
+    "default": (
+        (
+            "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural female voice.",
+        ),
+        (
+            "en/en_US/amy/medium/en_US-amy-medium.onnx",
+            "Hello, I am Aiona. I am happy to help you today with a warm, clear, and natural voice across every topic.",
+        ),
+        (
+            "de/de_DE/ramona/low/de_DE-ramona-low.onnx",
+            "Hallo, ich bin Aiona. Es freut mich sehr, dir heute mit einer klaren und freundlichen Stimme helfen zu können.",
+        ),
+    ),
+}
+
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _MARKDOWN_DECOR_RE = re.compile(r"[`*_#]+")
 
@@ -264,6 +297,35 @@ class PiperTtsService:
                 self._voice_cache[model_path] = voice
         return resolved_id, voice
 
+    def _get_default_chatterbox_female_prompt(self, lang_id: str) -> Optional[Path]:
+        """Return a cached female speaker reference WAV for the requested Chatterbox language."""
+        key = lang_id.strip().lower()
+        prompts_dir = self.chatterbox_cache_dir / "female_prompts"
+        candidates = CHATTERBOX_FEMALE_PROMPT_SOURCES.get(
+            key, CHATTERBOX_FEMALE_PROMPT_SOURCES["default"]
+        )
+        # Prefer locally cached Piper voices first so synthesis works offline without extra downloads.
+        ordered = sorted(
+            candidates,
+            key=lambda item: 0 if (self.voices_dir / item[0]).is_file() else 1,
+        )
+        for rel_voice, sample_text in ordered:
+            voice_stem = Path(rel_voice).stem
+            target_wav = prompts_dir / f"{key}_{voice_stem}.wav"
+            if target_wav.is_file() and target_wav.stat().st_size > 4096:
+                return target_wav
+            try:
+                self.synthesize_to_wav(
+                    text=sample_text,
+                    output_path=target_wav,
+                    voice_spec=rel_voice,
+                )
+                if target_wav.is_file() and target_wav.stat().st_size > 4096:
+                    return target_wav
+            except Exception:
+                continue
+        return None
+
     def synthesize(
         self,
         text: str,
@@ -285,11 +347,16 @@ class PiperTtsService:
         cb_spec = parse_chatterbox_voice_spec(voice_spec)
         if cb_spec is not None:
             t3_model, lang_id = cb_spec
+            resolved_prompt = audio_prompt_path
+            if resolved_prompt is None:
+                resolved_prompt = self._get_default_chatterbox_female_prompt(lang_id)
+            elif str(resolved_prompt).strip().lower() == "builtin":
+                resolved_prompt = None
             engine = self._get_chatterbox_engine(t3_model=t3_model)
             audio, sample_rate = engine.synthesize(
                 text=speak_text,
                 language_id=lang_id,
-                audio_prompt_path=audio_prompt_path,
+                audio_prompt_path=resolved_prompt,
                 exaggeration=exaggeration,
                 cfg_weight=cfg_weight,
                 temperature=temperature,

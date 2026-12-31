@@ -32,6 +32,7 @@
     "chatterbox_audio_prompts": [
       "models/speaker/recordings"
     ],
+    "chatterbox_female_weight": 0.75,
     "chatterbox_exaggeration": 0.5,
     "chatterbox_cfg_weight": 0.5,
     "chatterbox_temperature": 0.8,

@@ -63,6 +63,7 @@ from tts.chatterbox_engine import (  # noqa: E402
     is_chatterbox_v3_cached,
     parse_chatterbox_voice_spec,
 )
+from tts.speak import CHATTERBOX_FEMALE_PROMPT_SOURCES  # noqa: E402
 
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "wakeword_training.json"
 DEFAULT_MODELS_DIR = REPO_ROOT / "models" / "wakeword"
@@ -104,6 +105,7 @@ GLOBAL_SETTING_KEYS = {
     "chatterbox_ratio",
     "chatterbox_max_samples",
     "chatterbox_audio_prompts",
+    "chatterbox_female_weight",
     "chatterbox_exaggeration",
     "chatterbox_cfg_weight",
     "chatterbox_temperature",
@@ -136,6 +138,7 @@ DEFAULT_GLOBALS: dict[str, Any] = {
     "chatterbox_ratio": 0.05,
     "chatterbox_max_samples": 120,
     "chatterbox_audio_prompts": ["models/speaker/recordings"],
+    "chatterbox_female_weight": 0.75,
     "chatterbox_exaggeration": 0.5,
     "chatterbox_cfg_weight": 0.5,
     "chatterbox_temperature": 0.8,
@@ -234,6 +237,7 @@ class LanguageTargetConfig:
     chatterbox_ratio: float = 0.05
     chatterbox_max_samples: int = 120
     chatterbox_audio_prompts: tuple[str, ...] = ("models/speaker/recordings",)
+    chatterbox_female_weight: float = 0.75
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg_weight: float = 0.5
     chatterbox_temperature: float = 0.8
@@ -556,6 +560,7 @@ def _resolve_language_target(
     cb_max_samples = int(global_cfg.get("chatterbox_max_samples", 120))
     cb_prompts_raw = global_cfg.get("chatterbox_audio_prompts") or []
     cb_prompts = [str(p) for p in cb_prompts_raw] if isinstance(cb_prompts_raw, list) else [str(cb_prompts_raw)]
+    cb_female_weight = float(global_cfg.get("chatterbox_female_weight", 0.75))
     cb_exaggeration = float(global_cfg.get("chatterbox_exaggeration", 0.5))
     cb_cfg_weight = float(global_cfg.get("chatterbox_cfg_weight", 0.5))
     cb_temperature = float(global_cfg.get("chatterbox_temperature", 0.8))
@@ -574,6 +579,8 @@ def _resolve_language_target(
                 if isinstance(raw_prompts, list)
                 else [str(raw_prompts)]
             )
+        if layer.get("chatterbox_female_weight") is not None:
+            cb_female_weight = float(layer["chatterbox_female_weight"])
         if layer.get("chatterbox_exaggeration") is not None:
             cb_exaggeration = float(layer["chatterbox_exaggeration"])
         if layer.get("chatterbox_cfg_weight") is not None:
@@ -586,6 +593,10 @@ def _resolve_language_target(
         raise ValueError(f"chatterbox_ratio for '{lang_code}' must be in [0.0, 1.0] (got {cb_ratio}).")
     if cb_max_samples < 0:
         raise ValueError(f"chatterbox_max_samples for '{lang_code}' must be >= 0 (got {cb_max_samples}).")
+    if not (0.0 <= cb_female_weight <= 1.0):
+        raise ValueError(
+            f"chatterbox_female_weight for '{lang_code}' must be in [0.0, 1.0] (got {cb_female_weight})."
+        )
 
     return (
         LanguageTargetConfig(
@@ -599,6 +610,7 @@ def _resolve_language_target(
             chatterbox_ratio=cb_ratio,
             chatterbox_max_samples=cb_max_samples,
             chatterbox_audio_prompts=tuple(dict.fromkeys(p for p in cb_prompts if p.strip())),
+            chatterbox_female_weight=cb_female_weight,
             chatterbox_exaggeration=cb_exaggeration,
             chatterbox_cfg_weight=cb_cfg_weight,
             chatterbox_temperature=cb_temperature,
@@ -637,6 +649,7 @@ def _distribute_missing_weights(
             chatterbox_ratio=cfg.chatterbox_ratio,
             chatterbox_max_samples=cfg.chatterbox_max_samples,
             chatterbox_audio_prompts=cfg.chatterbox_audio_prompts,
+            chatterbox_female_weight=cfg.chatterbox_female_weight,
             chatterbox_exaggeration=cfg.chatterbox_exaggeration,
             chatterbox_cfg_weight=cfg.chatterbox_cfg_weight,
             chatterbox_temperature=cfg.chatterbox_temperature,
@@ -1172,6 +1185,81 @@ def _discover_chatterbox_prompts(prompt_specs: Iterable[str]) -> list[Optional[P
                     seen.add(wav_path)
                     prompts.append(wav_path)
     return prompts
+
+
+def _ensure_chatterbox_female_prompts(
+    cb_lang: str,
+    chatterbox_cache_dir: Path,
+    voices_dir: Path,
+    voice_cache: dict[Path, PiperVoice],
+) -> list[Path]:
+    """Ensure female reference WAVs exist in chatterbox_cache_dir/female_prompts from cached Piper voices."""
+    prompts_dir = chatterbox_cache_dir / "female_prompts"
+    sources = CHATTERBOX_FEMALE_PROMPT_SOURCES.get(
+        cb_lang, CHATTERBOX_FEMALE_PROMPT_SOURCES["default"]
+    )
+    female_wavs: list[Path] = []
+    for rel_voice, sample_text in sources:
+        local_onnx = voices_dir / rel_voice
+        stem = Path(rel_voice).stem
+        out_wav = prompts_dir / f"{cb_lang}_{stem}.wav"
+        if out_wav.is_file() and out_wav.stat().st_size > 4096:
+            female_wavs.append(out_wav)
+            continue
+        if not local_onnx.is_file():
+            continue
+        cached_voice = voice_cache.get(local_onnx)
+        if cached_voice is None:
+            cached_voice = PiperVoice.load(str(local_onnx))
+            voice_cache[local_onnx] = cached_voice
+        audio = _synthesize_piper_audio(
+            voice=cached_voice,
+            text=sample_text,
+            length_scale=1.0,
+            noise_scale=0.667,
+            noise_w_scale=0.8,
+        )
+        if audio.size >= int(1.0 * SAMPLE_RATE):
+            _write_pcm16_wav(out_wav, audio)
+            female_wavs.append(out_wav)
+    return female_wavs
+
+
+def _build_chatterbox_prompt_pool(
+    cb_lang: str,
+    female_weight: float,
+    prompt_specs: Iterable[str],
+    chatterbox_cache_dir: Path,
+    voices_dir: Path,
+    voice_cache: dict[Path, PiperVoice],
+) -> list[Optional[Path]]:
+    """Build an interleaved prompt pool weighted toward female voices when available."""
+    general = _discover_chatterbox_prompts(prompt_specs)
+    female = (
+        _ensure_chatterbox_female_prompts(cb_lang, chatterbox_cache_dir, voices_dir, voice_cache)
+        if female_weight > 0.0
+        else []
+    )
+    if not female:
+        return general
+    if female_weight >= 1.0:
+        return list(female)
+
+    # Interleave female and general prompts across a 20-slot cycle matching female_weight.
+    female_slots = max(1, min(19, int(round(female_weight * 20))))
+    general_slots = 20 - female_slots
+    pool: list[Optional[Path]] = []
+    f_idx = 0
+    g_idx = 0
+    total = max(female_slots, len(female)) + max(general_slots, len(general))
+    for i in range(total):
+        if ((i * female_slots) % 20) < female_slots:
+            pool.append(female[f_idx % len(female)])
+            f_idx += 1
+        else:
+            pool.append(general[g_idx % len(general)])
+            g_idx += 1
+    return pool
 
 
 def _resolve_chatterbox_target(
@@ -1966,11 +2054,19 @@ def _train_single_model(
                     t3_model=t3_model,
                 )
                 chatterbox_cache[cb_key] = cb_engine
-            prompts = _discover_chatterbox_prompts(lang.chatterbox_audio_prompts)
+            prompts = _build_chatterbox_prompt_pool(
+                cb_lang=cb_lang,
+                female_weight=lang.chatterbox_female_weight,
+                prompt_specs=lang.chatterbox_audio_prompts,
+                chatterbox_cache_dir=spec.chatterbox_cache_dir,
+                voices_dir=spec.voices_dir,
+                voice_cache=voice_cache,
+            )
             chatterbox_by_lang[lang.code] = (cb_engine, t3_model, cb_lang, prompts)
             print(
                 f"Enabled Chatterbox ({t3_model}, lang='{cb_lang}', ratio={lang.chatterbox_ratio:.2f}, "
-                f"max_samples={lang.chatterbox_max_samples}, prompts={len(prompts)}) for '{lang.code}'",
+                f"max_samples={lang.chatterbox_max_samples}, female_weight={lang.chatterbox_female_weight:.2f}, "
+                f"prompts={len(prompts)}) for '{lang.code}'",
                 flush=True,
             )
 
@@ -2142,6 +2238,12 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=None,
         help="WAV file or directory of reference voice clips for Chatterbox cloning (repeatable)",
     )
+    parser.add_argument(
+        "--chatterbox-female-weight",
+        type=float,
+        default=None,
+        help="Fraction [0.0-1.0] of Chatterbox prompts sourced from female voices (default: 0.75)",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Override random seed")
     return parser.parse_args(argv)
 
@@ -2173,6 +2275,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "chatterbox_cache_dir": args.chatterbox_cache_dir,
         "chatterbox_device": args.chatterbox_device,
         "chatterbox_audio_prompts": args.chatterbox_audio_prompts,
+        "chatterbox_female_weight": args.chatterbox_female_weight,
         "seed": args.seed,
     }
 
