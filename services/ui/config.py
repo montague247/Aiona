@@ -76,12 +76,22 @@ class SttConfig:
 
 
 @dataclass(frozen=True)
+class AssistantConfig:
+    name: str = "Aiona"
+    tagline: str = "The omnipresent intelligence that permeates and connects everything."
+    personality: str = "Helpful, warm, concise, and grounded local voice assistant."
+    languages: tuple[str, ...] = ("German", "English")
+    include_runtime_context: bool = True
+    extra_facts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class OllamaConfig:
     base_url: str = "http://127.0.0.1:11434"
     model: str = "gpt-oss:20b"
     system_prompt: str = (
-        "You are Aiona, a helpful, friendly local voice assistant. Answer concisely in natural "
-        "spoken sentences suitable for text-to-speech, matching the user's language (German or English). "
+        "Answer concisely in natural spoken sentences suitable for text-to-speech, "
+        "matching the user's language (German or English). "
         "Avoid markdown tables or code blocks unless asked."
     )
     temperature: float = 0.7
@@ -139,6 +149,7 @@ class UiConfig:
     wakeword: WakewordConfig = field(default_factory=WakewordConfig)
     speaker: SpeakerConfig = field(default_factory=SpeakerConfig)
     stt: SttConfig = field(default_factory=SttConfig)
+    assistant: AssistantConfig = field(default_factory=AssistantConfig)
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
     ui: UiDisplayConfig = field(default_factory=UiDisplayConfig)
@@ -165,6 +176,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
     wk = _section(raw, "wakeword")
     spk = _section(raw, "speaker")
     stt = _section(raw, "stt")
+    asst = _section(raw, "assistant")
     oll = _section(raw, "ollama")
     tts = _section(raw, "tts")
     disp = _section(raw, "ui")
@@ -175,6 +187,19 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
         {str(k): str(v) for k, v in raw_lang_voices.items()}
         if isinstance(raw_lang_voices, dict)
         else dict(default_lang_voices)
+    )
+
+    raw_langs = asst.get("languages")
+    langs_tuple = (
+        tuple(str(item) for item in raw_langs if str(item).strip())
+        if isinstance(raw_langs, list)
+        else AssistantConfig.languages
+    )
+    raw_facts = asst.get("extra_facts")
+    facts_tuple = (
+        tuple(str(item) for item in raw_facts if str(item).strip())
+        if isinstance(raw_facts, list)
+        else ()
     )
 
     return UiConfig(
@@ -224,6 +249,14 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             min_speech_seconds=float(stt.get("min_speech_seconds", 0.45)),
             min_silence_seconds=float(stt.get("min_silence_seconds", 0.7)),
             max_utterance_seconds=float(stt.get("max_utterance_seconds", 20.0)),
+        ),
+        assistant=AssistantConfig(
+            name=str(asst.get("name", AssistantConfig.name)),
+            tagline=str(asst.get("tagline", AssistantConfig.tagline)),
+            personality=str(asst.get("personality", AssistantConfig.personality)),
+            languages=langs_tuple,
+            include_runtime_context=bool(asst.get("include_runtime_context", True)),
+            extra_facts=facts_tuple,
         ),
         ollama=OllamaConfig(
             base_url=str(oll.get("base_url", "http://127.0.0.1:11434")).rstrip("/"),

@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+import platform
 import queue
 import re
 import shutil
@@ -990,6 +991,73 @@ class AionaUiEngine:
                         self._activity_phase = "listening"
                 self._notify_subscribers()
 
+    def _build_system_prompt(
+        self,
+        speaker_label: str,
+        detected_lang: str,
+        is_voice_turn: bool,
+    ) -> str:
+        """Assemble Aiona's identity, style rules, and live runtime/speaker context."""
+        asst = self.config.assistant
+        parts: list[str] = [f"Your name is {asst.name}."]
+        if asst.tagline:
+            parts.append(asst.tagline)
+        if asst.personality:
+            parts.append(asst.personality)
+        if self.config.ollama.system_prompt:
+            parts.append(self.config.ollama.system_prompt)
+        for fact in asst.extra_facts:
+            if fact:
+                parts.append(f"- {fact}")
+
+        if asst.include_runtime_context:
+            now = datetime.now().astimezone()
+            with self._lock:
+                registered = [p["name"] for p in self._enrolled_profiles]
+                recent = [r["name"] for r in self._prune_recent_speakers_locked()]
+                active_model = self._ollama_model
+                active_voice = self._tts_voice
+                wakeword_phrase = self._wakeword_display
+                speaker_info = dict(self._current_speaker) if self._current_speaker else None
+
+            if not is_voice_turn:
+                speaker_desc = f"Manual UI text input (attributed to: {speaker_label})"
+            elif speaker_label in {"Unknown", "Guest"}:
+                speaker_desc = "Unrecognized / unregistered voice"
+            elif speaker_info and speaker_info.get("name") == speaker_label:
+                speaker_desc = (
+                    f"{speaker_label} (verified speaker, confidence={speaker_info.get('score', 0.0):.2f})"
+                )
+            else:
+                speaker_desc = speaker_label
+
+            lang_label = detected_lang or ", ".join(asst.languages) or "auto"
+            registered_str = ", ".join(registered) if registered else "none yet"
+            recent_str = ", ".join(recent) if recent else "none yet"
+            tts_backend = (
+                "Chatterbox Multilingual V3"
+                if active_voice.lower().startswith("chatterbox")
+                else "Piper TTS"
+            )
+
+            parts.extend(
+                [
+                    "",
+                    "Runtime context (use only when relevant; do not invent facts beyond this):",
+                    f"- Local date & time: {now.strftime('%A, %Y-%m-%d %H:%M %Z')}",
+                    f"- Current user / speaker: {speaker_desc}",
+                    f"- Registered speakers: {registered_str}",
+                    f"- Recent speakers in this session: {recent_str}",
+                    f"- Input channel: {'voice microphone' if is_voice_turn else 'text input'} (language={lang_label})",
+                    (
+                        f"- Active local pipeline: wake word='{wakeword_phrase}', STT='{self.config.stt.model}', "
+                        f"LLM='{active_model}', TTS='{tts_backend}' ({active_voice})"
+                    ),
+                    f"- Host environment: running locally on {platform.system()} ({platform.machine()})",
+                ]
+            )
+        return "\n".join(parts).strip()
+
     def _process_turn(self, turn: _AudioTurn) -> None:
         detected_lang = turn.language_hint or ""
         user_text = (turn.text or "").strip()
@@ -1060,13 +1128,18 @@ class AionaUiEngine:
             self._activity_phase = "thinking"
 
         self.add_log("user", f"[{speaker_label}] {user_text}")
+        system_prompt = self._build_system_prompt(
+            speaker_label=speaker_label,
+            detected_lang=detected_lang,
+            is_voice_turn=turn.audio is not None,
+        )
         self._notify_subscribers()
 
         try:
             reply = self._ollama.chat(
                 messages=ollama_messages,
                 model=model_to_use,
-                system_prompt=self.config.ollama.system_prompt,
+                system_prompt=system_prompt,
                 temperature=self.config.ollama.temperature,
                 strip_thinking_for_tts=self.config.ollama.strip_thinking_for_tts,
             )

@@ -45,10 +45,18 @@
     "min_silence_seconds": 0.7,
     "max_utterance_seconds": 20.0
   },
+  "assistant": {
+    "name": "Aiona",
+    "tagline": "The omnipresent intelligence that permeates and connects everything.",
+    "personality": "Helpful, warm, concise, and grounded local voice assistant.",
+    "languages": ["German", "English"],
+    "include_runtime_context": true,
+    "extra_facts": []
+  },
   "ollama": {
     "base_url": "http://127.0.0.1:11434",
     "model": "gpt-oss:20b",
-    "system_prompt": "You are Aiona, a helpful, friendly local voice assistant. Answer concisely in natural spoken sentences suitable for text-to-speech, matching the user's language (German or English). Avoid markdown tables or code blocks unless asked.",
+    "system_prompt": "Answer concisely in natural spoken sentences suitable for text-to-speech, matching the user's language (German or English). Avoid markdown tables or code blocks unless asked.",
     "temperature": 0.7,
     "timeout_seconds": 120,
     "history_turns": 10,
