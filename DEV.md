@@ -9,6 +9,12 @@ Aiona/
 ├── config/
 │   ├── wakeword_training.json   # Global, language/region, and model training config
 │   └── ui.json                  # Testing UI, wakeword, speaker, STT, Ollama & TTS config
+├── docs/
+│   ├── ARCHITECTURE.md          # Target C# .NET 10 "Brain" coordinator architecture & roadmap
+│   ├── MEMORY.md                # 6-tier cognitive memory model, hybrid search & privacy scopes
+│   ├── TOOLING.md               # Tooling, MCP host, risk tiers & voice UX
+│   ├── PROTOCOLS.md             # Brain <-> Python/ONNX worker IPC contracts & unified config
+│   └── FUTURE_IDEAS.md          # Barge-in, earcons, satellites, active learning & eval backlog
 ├── src/
 │   ├── Aiona.slnx               # .NET 10 solution
 │   ├── Aiona.Core/              # Core .NET library
