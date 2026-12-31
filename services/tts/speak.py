@@ -67,6 +67,59 @@ def clean_text_for_speech(text: str, strip_thinking: bool = True) -> str:
     return cleaned
 
 
+def infer_voice_language(voice_spec: str) -> Optional[str]:
+    """Infer the 2-letter ISO language code from a Piper or Chatterbox voice spec."""
+    spec = (voice_spec or "").strip()
+    if not spec:
+        return None
+    cb_spec = parse_chatterbox_voice_spec(spec)
+    if cb_spec is not None:
+        return cb_spec[1]
+
+    resolved = VOICE_PRESETS.get(spec, spec)
+    name = Path(resolved).name.lower()
+    stem = resolved.lower()
+    for candidate in (name, stem):
+        match = re.match(r"^([a-z]{2})(?:[_/-]|$)", candidate)
+        if match:
+            return match.group(1)
+    return None
+
+
+def adapt_voice_for_language(
+    voice_spec: str,
+    target_language: str,
+    voices_by_language: Optional[dict[str, str]] = None,
+    chatterbox_venv: Path = DEFAULT_CHATTERBOX_VENV,
+) -> str:
+    """Return a voice spec matching `target_language` while preserving engine/speaker preference."""
+    lang = (target_language or "").strip().lower().split("-")[0].split("_")[0]
+    if not lang:
+        return voice_spec
+
+    cb_spec = parse_chatterbox_voice_spec(voice_spec)
+    if cb_spec is not None:
+        t3_model, _ = cb_spec
+        if lang in CHATTERBOX_SUPPORTED_LANGUAGES:
+            return f"chatterbox-{t3_model}:{lang}"
+
+    if infer_voice_language(voice_spec) == lang:
+        return voice_spec
+
+    lang_map = {k.lower(): v for k, v in (voices_by_language or {}).items()}
+    if lang in lang_map:
+        return lang_map[lang]
+
+    for preset_name, rel_path in VOICE_PRESETS.items():
+        if preset_name.startswith(f"{lang}-"):
+            return rel_path
+
+    if lang in CHATTERBOX_SUPPORTED_LANGUAGES and is_chatterbox_installed(chatterbox_venv):
+        return f"chatterbox-v3:{lang}"
+
+    return voice_spec
+
+
 def _normalize_phonemes_for_voice(
     phonemes: list[str],
     phoneme_id_map: dict[str, list[int]],

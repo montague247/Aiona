@@ -50,7 +50,7 @@ from speaker.register import (
     SELF_CONSISTENCY_WARN_THRESHOLD,
     _select_prompts,
 )
-from tts.speak import PiperTtsService
+from tts.speak import PiperTtsService, adapt_voice_for_language, infer_voice_language
 from ui.config import UiConfig
 from ui.ollama_client import OllamaClient
 from ui.stt import WhisperSttEngine
@@ -79,6 +79,93 @@ MAX_SEGMENT_SECONDS = 20.0
 REGISTRATION_TRAILING_SILENCE_SECONDS = 0.75
 CORONA_BAND_COUNT = 24
 POST_WAKEWORD_GUARD_SECONDS = 0.20
+
+_LANGUAGE_NAMES: dict[str, str] = {
+    "ar": "Arabic",
+    "da": "Danish",
+    "de": "German",
+    "el": "Greek",
+    "en": "English",
+    "es": "Spanish",
+    "fi": "Finnish",
+    "fr": "French",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "ms": "Malay",
+    "nl": "Dutch",
+    "no": "Norwegian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "sv": "Swedish",
+    "sw": "Swahili",
+    "tr": "Turkish",
+    "zh": "Chinese",
+}
+
+_DE_MARKERS = {
+    "aber", "alle", "alles", "als", "also", "am", "an", "auch", "auf", "aus", "bei", "bin",
+    "bist", "bitte", "brauche", "da", "danke", "dann", "das", "dass", "datum", "dein", "deine",
+    "dem", "den", "der", "des", "dich", "die", "dies", "dir", "doch", "du", "ein", "eine",
+    "einem", "einen", "einer", "er", "es", "etwas", "euch", "fuer", "für", "geht", "gehts",
+    "gibt", "gut", "guten", "habe", "haben", "hallo", "hast", "hat", "heißt", "heisst", "heute",
+    "hier", "ich", "ihm", "ihn", "ihnen", "ihr", "im", "ist", "ja", "jetzt", "kann", "kannst",
+    "kein", "keine", "klappt", "kurz", "mal", "mein", "meine", "mich", "mir", "mit", "morgen",
+    "nach", "nein", "nicht", "noch", "nun", "nur", "oder", "sag", "sage", "schon", "sehr",
+    "sein", "seine", "sich", "sie", "sind", "so", "soll", "spät", "sprich", "sprichst",
+    "tag", "tschüss", "über", "uhr", "uhrzeit", "um", "und", "uns", "unser", "unter", "viel",
+    "vom", "von", "vor", "wann", "war", "warum", "was", "wegen", "weil", "welche", "welcher",
+    "welches", "wenn", "wer", "werden", "wetter", "wie", "will", "wir", "wird", "wo", "woche",
+    "zu", "zum", "zur", "zwei", "drei",
+}
+
+_EN_MARKERS = {
+    "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "because",
+    "been", "but", "by", "can", "could", "date", "did", "do", "does", "don't", "dont",
+    "english", "for", "from", "good", "had", "has", "have", "hello", "help", "here", "hey",
+    "hi", "how", "i", "i'm", "im", "in", "into", "is", "it", "it's", "its", "just", "know",
+    "language", "like", "me", "more", "morning", "my", "need", "no", "not", "now", "of", "on",
+    "or", "our", "out", "please", "really", "say", "she", "should", "so", "some", "speak",
+    "speaking", "tell", "thank", "thanks", "that", "the", "their", "them", "then", "there",
+    "these", "they", "this", "time", "to", "today", "tomorrow", "two", "three", "up", "us",
+    "very", "want", "was", "we", "weather", "were", "what", "when", "where", "which", "who",
+    "why", "will", "with", "would", "yes", "you", "your",
+}
+
+
+def detect_text_language(text: str) -> Optional[str]:
+    """Detect whether text is primarily German ('de') or English ('en'), or None if ambiguous."""
+    cleaned = (text or "").strip().lower()
+    if not cleaned:
+        return None
+
+    de_score = sum(cleaned.count(ch) * 2 for ch in ("ä", "ö", "ü", "ß"))
+    en_score = 0
+
+    tokens = re.findall(r"[a-zäöüß']+", cleaned)
+    for tok in tokens:
+        if tok in _DE_MARKERS:
+            de_score += 1
+        if tok in _EN_MARKERS:
+            en_score += 1
+
+    if de_score > en_score:
+        return "de"
+    if en_score > de_score:
+        return "en"
+    return None
+
+
+def resolve_input_language(user_text: str, stt_lang: str, fallback_lang: str = "de") -> str:
+    """Resolve canonical 2-letter input language from text evidence, STT output, or fallback."""
+    norm_stt = (stt_lang or "").strip().lower().split("-")[0].split("_")[0]
+    text_lang = detect_text_language(user_text)
+    if text_lang and (not norm_stt or text_lang != norm_stt):
+        return text_lang
+    return norm_stt or text_lang or fallback_lang
 
 
 def build_wakeword_aliases(model_name: str, display_name: str) -> list[str]:
@@ -682,17 +769,34 @@ class AionaUiEngine:
         voice: Optional[str] = None,
         length_scale: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Run a standalone TTS test in the background."""
+        """Run a standalone TTS test in the background matched to the input text language."""
         speak_text = text.strip()
         if not speak_text:
             raise ValueError("TTS test text cannot be empty.")
 
-        chosen_voice = voice or self._tts_voice
+        detected = detect_text_language(speak_text)
+        base_voice = voice or self._tts_voice
+        chosen_voice = (
+            adapt_voice_for_language(
+                base_voice,
+                detected,
+                voices_by_language=self.config.tts.voices_by_language,
+                chatterbox_venv=self.config.tts.chatterbox_venv,
+            )
+            if detected
+            else base_voice
+        )
         chosen_speed = self._tts_length_scale if length_scale is None else float(length_scale)
         self.touch_activity()
 
         def _run() -> None:
-            self._speak_text(speak_text, voice_spec=chosen_voice, length_scale=chosen_speed, tag="TTS test")
+            self._speak_text(
+                speak_text,
+                voice_spec=chosen_voice,
+                length_scale=chosen_speed,
+                language_hint=detected,
+                tag="TTS test",
+            )
 
         threading.Thread(target=_run, daemon=True, name="tts-test").start()
         return self.get_state()
@@ -914,17 +1018,17 @@ class AionaUiEngine:
         language_hint: Optional[str] = None,
         tag: str = "AI response",
     ) -> None:
-        chosen_voice = voice_spec
-        if chosen_voice is None:
-            if (
-                self.config.tts.auto_select_voice_by_language
-                and not self._tts_voice_pinned
-                and language_hint
-                and language_hint in self.config.tts.voices_by_language
-            ):
-                chosen_voice = self.config.tts.voices_by_language[language_hint]
-            else:
-                chosen_voice = self._tts_voice
+        base_voice = voice_spec if voice_spec is not None else self._tts_voice
+        target_lang = language_hint or detect_text_language(text) or ""
+        if voice_spec is None and target_lang:
+            chosen_voice = adapt_voice_for_language(
+                base_voice,
+                target_lang,
+                voices_by_language=self.config.tts.voices_by_language,
+                chatterbox_venv=self.config.tts.chatterbox_venv,
+            )
+        else:
+            chosen_voice = base_voice
 
         chosen_speed = self._tts_length_scale if length_scale is None else length_scale
         device = parse_device_arg(self.config.session.audio_device)
@@ -1010,6 +1114,15 @@ class AionaUiEngine:
             if fact:
                 parts.append(f"- {fact}")
 
+        lang_name = _LANGUAGE_NAMES.get(detected_lang, detected_lang or "the user's language")
+        lang_label = f"{lang_name} ({detected_lang})" if detected_lang else lang_name
+        parts.extend(
+            [
+                "",
+                f"LANGUAGE REQUIREMENT: The user's input language is {lang_label}. You MUST reply strictly and exclusively in {lang_label}, even if earlier messages in the conversation used another language.",
+            ]
+        )
+
         if asst.include_runtime_context:
             now = datetime.now().astimezone()
             with self._lock:
@@ -1031,12 +1144,21 @@ class AionaUiEngine:
             else:
                 speaker_desc = speaker_label
 
-            lang_label = detected_lang or ", ".join(asst.languages) or "auto"
             registered_str = ", ".join(registered) if registered else "none yet"
             recent_str = ", ".join(recent) if recent else "none yet"
+            effective_voice = (
+                adapt_voice_for_language(
+                    active_voice,
+                    detected_lang,
+                    voices_by_language=self.config.tts.voices_by_language,
+                    chatterbox_venv=self.config.tts.chatterbox_venv,
+                )
+                if detected_lang
+                else active_voice
+            )
             tts_backend = (
                 "Chatterbox Multilingual V3"
-                if active_voice.lower().startswith("chatterbox")
+                if effective_voice.lower().startswith("chatterbox")
                 else "Piper TTS"
             )
 
@@ -1051,7 +1173,7 @@ class AionaUiEngine:
                     f"- Input channel: {'voice microphone' if is_voice_turn else 'text input'} (language={lang_label})",
                     (
                         f"- Active local pipeline: wake word='{wakeword_phrase}', STT='{self.config.stt.model}', "
-                        f"LLM='{active_model}', TTS='{tts_backend}' ({active_voice})"
+                        f"LLM='{active_model}', TTS='{tts_backend}' ({effective_voice})"
                     ),
                     f"- Host environment: running locally on {platform.system()} ({platform.machine()})",
                 ]
@@ -1101,6 +1223,9 @@ class AionaUiEngine:
             )
             user_text = cleaned_text
 
+        fallback_lang = infer_voice_language(self._tts_voice) or "de"
+        detected_lang = resolve_input_language(user_text, detected_lang, fallback_lang=fallback_lang)
+
         speaker_label = turn.speaker or "User"
         self.touch_activity()
         now_label = datetime.now().strftime("%H:%M:%S")
@@ -1127,7 +1252,7 @@ class AionaUiEngine:
             model_to_use = self._ollama_model
             self._activity_phase = "thinking"
 
-        self.add_log("user", f"[{speaker_label}] {user_text}")
+        self.add_log("user", f"[{speaker_label} · {detected_lang}] {user_text}")
         system_prompt = self._build_system_prompt(
             speaker_label=speaker_label,
             detected_lang=detected_lang,
@@ -1143,6 +1268,30 @@ class AionaUiEngine:
                 temperature=self.config.ollama.temperature,
                 strip_thinking_for_tts=self.config.ollama.strip_thinking_for_tts,
             )
+            reply_lang = detect_text_language(reply.speakable_text or reply.content)
+            if detected_lang in {"de", "en"} and reply_lang is not None and reply_lang != detected_lang:
+                target_name = _LANGUAGE_NAMES.get(detected_lang, detected_lang)
+                self.add_log(
+                    "ai",
+                    f"AI reply language ({reply_lang}) differed from input ({detected_lang}); translating reply to {target_name}.",
+                    level="warn",
+                )
+                reply = self._ollama.chat(
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Rewrite this reply strictly in {target_name} ({detected_lang}), "
+                                f"keeping the exact meaning concise and natural for speech:\n\n"
+                                f"{reply.speakable_text or reply.content}"
+                            ),
+                        }
+                    ],
+                    model=model_to_use,
+                    system_prompt=f"You are a concise translator. Output ONLY the {target_name} text.",
+                    temperature=0.2,
+                    strip_thinking_for_tts=self.config.ollama.strip_thinking_for_tts,
+                )
             self._ollama_reachable = True
             self._ollama_error = None
         except Exception as exc:
