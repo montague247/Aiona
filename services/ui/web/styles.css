@@ -97,17 +97,27 @@ body {
 }
 
 .brand-orb {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
   background: radial-gradient(circle at 35% 35%, #8cf2e6, #2b8b84);
   box-shadow: 0 0 18px rgba(84, 199, 188, 0.35);
   transition: transform 0.25s ease, box-shadow 0.25s ease, filter 0.25s ease;
 }
 
+.brand-orb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 9px;
+}
+
 .brand-orb.standby {
   background: radial-gradient(circle at 35% 35%, #f5cf8c, #a4762c);
-  box-shadow: 0 0 14px rgba(235, 179, 94, 0.28);
+  box-shadow: 0 0 14px rgba(235, 179, 94, 0.32);
 }
 
 .brand-orb.active {

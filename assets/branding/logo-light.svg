@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Aiona Logo (Light)">
+  <defs>
+    <radialGradient id="bgLight" cx="50%" cy="40%" r="68%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ebf2f6"/>
+    </radialGradient>
+    <linearGradient id="goldWarmLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e3a63b"/>
+      <stop offset="55%" stop-color="#c9851a"/>
+      <stop offset="100%" stop-color="#9e630c"/>
+    </linearGradient>
+    <linearGradient id="seaTealLight" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#146d66"/>
+      <stop offset="100%" stop-color="#28a89d"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgLight)"/>
+  <rect x="2" y="2" width="508" height="508" rx="110" fill="none" stroke="#d1dfe7" stroke-width="3"/>
+  <polygon points="256,42 470,256 256,470 42,256" fill="none" stroke="#d8e5ec" stroke-width="2"/>
+
+  <!-- Golden Omega (Ω) outer ring -->
+  <path d="M 132 376 H 188 A 152 152 0 1 1 324 376 H 380"
+        fill="none" stroke="url(#goldWarmLight)" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Sea-teal Alpha (Α) apex -->
+  <polygon points="256,110 176,344 336,344"
+           fill="none" stroke="url(#seaTealLight)" stroke-width="17" stroke-linejoin="round"/>
+
+  <!-- Vertical I axis & Gold O core -->
+  <line x1="256" y1="166" x2="256" y2="394" stroke="#13232e" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="256" cy="264" r="34" fill="#ffffff" stroke="url(#goldWarmLight)" stroke-width="14"/>
+  <circle cx="256" cy="264" r="10" fill="url(#goldWarmLight)"/>
+</svg>

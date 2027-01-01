@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Aiona Favicon">
+  <defs>
+    <radialGradient id="bgFav" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#17242e"/>
+      <stop offset="100%" stop-color="#091016"/>
+    </radialGradient>
+    <linearGradient id="goldFav" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8de9d"/>
+      <stop offset="55%" stop-color="#ebb35e"/>
+      <stop offset="100%" stop-color="#c98b2c"/>
+    </linearGradient>
+    <linearGradient id="tealFav" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2b948c"/>
+      <stop offset="100%" stop-color="#8cf2e6"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="120" fill="url(#bgFav)"/>
+  <path d="M 124 384 H 184 A 158 158 0 1 1 328 384 H 388"
+        fill="none" stroke="url(#goldFav)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="256,104 172,348 340,348"
+           fill="none" stroke="url(#tealFav)" stroke-width="24" stroke-linejoin="round"/>
+  <line x1="256" y1="164" x2="256" y2="404" stroke="#ebf3f7" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="256" cy="264" r="40" fill="#091016" stroke="url(#goldFav)" stroke-width="18"/>
+  <circle cx="256" cy="264" r="12" fill="url(#goldFav)"/>
+</svg>

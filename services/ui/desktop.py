@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import math
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -13,6 +14,29 @@ from typing import Any, Callable, Optional
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ui.engine import AionaUiEngine, CORONA_BAND_COUNT
+
+BRAND_DIR = Path(__file__).resolve().parents[2] / "assets" / "branding"
+WEB_BRAND_DIR = Path(__file__).resolve().parent / "web"
+
+
+def _resolve_brand_icon_path() -> Optional[Path]:
+    """Return the canonical Aiona icon path for window and header branding."""
+    for candidate in (
+        BRAND_DIR / "logo.svg",
+        BRAND_DIR / "favicon.svg",
+        WEB_BRAND_DIR / "logo.svg",
+        WEB_BRAND_DIR / "favicon.svg",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _load_brand_icon() -> QtGui.QIcon:
+    path = _resolve_brand_icon_path()
+    if path is None:
+        return QtGui.QIcon()
+    return QtGui.QIcon(str(path))
 
 LOG_SOURCE_COLORS: dict[str, str] = {
     "user": "#6be0d5",
@@ -652,6 +676,9 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         self._log_idle_timer.timeout.connect(self._auto_collapse_log)
 
         self.setWindowTitle(engine.config.ui.title)
+        icon = _load_brand_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
         self.resize(1380, 880)
 
         self._bridge = _StateBridge(engine, self)
@@ -702,6 +729,13 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         layout = QtWidgets.QHBoxLayout(bar)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(12)
+
+        icon = _load_brand_icon()
+        if not icon.isNull():
+            logo_lbl = QtWidgets.QLabel()
+            logo_lbl.setFixedSize(36, 36)
+            logo_lbl.setPixmap(icon.pixmap(QtCore.QSize(36, 36)))
+            layout.addWidget(logo_lbl)
 
         title_col = QtWidgets.QVBoxLayout()
         title_col.setSpacing(2)
@@ -1726,6 +1760,9 @@ def create_qt_application() -> QtWidgets.QApplication:
     app = QtWidgets.QApplication.instance()
     if app is None:
         app = QtWidgets.QApplication(sys.argv[:1])
+    icon = _load_brand_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
     app.setStyleSheet(DESKTOP_QSS)
     return app
 

@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" width="1600" height="520" role="img" aria-label="Aiona Banner (Dark)">
+  <defs>
+    <linearGradient id="bgD" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070e13"/>
+      <stop offset="52%" stop-color="#0c1720"/>
+      <stop offset="100%" stop-color="#10202b"/>
+    </linearGradient>
+    <radialGradient id="auroraGlowD" cx="76%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#54c7bc" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#88a7f2" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#091218" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="leftGlowD" cx="25%" cy="48%" r="36%">
+      <stop offset="0%" stop-color="#54c7bc" stop-opacity="0.12"/>
+      <stop offset="60%" stop-color="#ebb35e" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#091218" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tealAiD" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9bf7e8"/>
+      <stop offset="55%" stop-color="#54c7bc"/>
+      <stop offset="100%" stop-color="#2fa79c"/>
+    </linearGradient>
+    <linearGradient id="goldOD" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fae3a8"/>
+      <stop offset="52%" stop-color="#ebb35e"/>
+      <stop offset="100%" stop-color="#c68526"/>
+    </linearGradient>
+    <linearGradient id="ribbonMainD" x1="0%" y1="50%" x2="100%" y2="20%">
+      <stop offset="0%" stop-color="#54c7bc" stop-opacity="0"/>
+      <stop offset="28%" stop-color="#54c7bc" stop-opacity="0.65"/>
+      <stop offset="68%" stop-color="#67d9a6" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#88a7f2" stop-opacity="0.75"/>
+    </linearGradient>
+    <linearGradient id="ribbonIndigoD" x1="0%" y1="20%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#88a7f2" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#88a7f2" stop-opacity="0.55"/>
+      <stop offset="75%" stop-color="#54c7bc" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#ebb35e" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="arcBridgeD" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#54c7bc"/>
+      <stop offset="100%" stop-color="#ebb35e"/>
+    </linearGradient>
+    <filter id="softGlowD" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1600" height="520" rx="28" fill="url(#bgD)"/>
+  <rect width="1600" height="520" rx="28" fill="url(#auroraGlowD)"/>
+  <rect width="1600" height="520" rx="28" fill="url(#leftGlowD)"/>
+  <rect x="2" y="2" width="1596" height="516" rx="26" fill="none" stroke="#1b303d" stroke-width="2"/>
+
+  <!-- Voice Aurora Ribbons (crisp layered vector curves on right half) -->
+  <g fill="none" stroke-linecap="round">
+    <!-- Subtle concentric acoustic halo rings behind ribbons -->
+    <circle cx="960" cy="260" r="210" stroke="#54c7bc" stroke-opacity="0.06" stroke-width="1.5"/>
+    <circle cx="960" cy="260" r="280" stroke="#88a7f2" stroke-opacity="0.05" stroke-width="1.5"/>
+
+    <!-- Indigo outer ribbon cluster -->
+    <path d="M 730 225 C 890 190, 990 365, 1180 305 C 1345 252, 1445 215, 1600 265" stroke="url(#ribbonIndigoD)" stroke-width="16" stroke-opacity="0.16"/>
+    <path d="M 745 240 C 905 205, 1005 352, 1190 295 C 1355 245, 1455 230, 1600 278" stroke="url(#ribbonIndigoD)" stroke-width="2" stroke-opacity="0.45"/>
+    <path d="M 760 255 C 920 222, 1020 340, 1200 285 C 1365 238, 1465 244, 1600 290" stroke="url(#ribbonIndigoD)" stroke-width="1.5" stroke-opacity="0.35"/>
+
+    <!-- Main Luminous Teal-Sage Aurora Wave (multi-filament) -->
+    <path d="M 710 250 C 890 315, 1015 395, 1205 268 C 1345 174, 1445 128, 1600 172" stroke="url(#ribbonMainD)" stroke-width="24" stroke-opacity="0.12" filter="url(#softGlowD)"/>
+    <path d="M 710 250 C 890 315, 1015 395, 1205 268 C 1345 174, 1445 128, 1600 172" stroke="url(#ribbonMainD)" stroke-width="3.2" stroke-opacity="0.92" filter="url(#softGlowD)"/>
+    <path d="M 725 258 C 895 318, 1025 384, 1212 274 C 1352 184, 1450 142, 1600 184" stroke="url(#ribbonMainD)" stroke-width="1.6" stroke-opacity="0.65"/>
+    <path d="M 740 266 C 900 322, 1035 373, 1220 280 C 1360 194, 1455 156, 1600 196" stroke="url(#ribbonMainD)" stroke-width="1.3" stroke-opacity="0.48"/>
+    <path d="M 755 274 C 905 326, 1045 362, 1228 286 C 1368 204, 1460 170, 1600 208" stroke="url(#ribbonMainD)" stroke-width="1.1" stroke-opacity="0.34"/>
+    <path d="M 770 282 C 910 330, 1055 351, 1236 292 C 1376 214, 1465 184, 1600 220" stroke="url(#ribbonMainD)" stroke-width="1" stroke-opacity="0.22"/>
+
+    <!-- Fine gold counter-filament tying to Gold O & Astral Sovereign logo -->
+    <path d="M 740 278 C 910 218, 1055 292, 1232 238 C 1368 196, 1475 268, 1600 242" stroke="#ebb35e" stroke-width="1.4" stroke-opacity="0.42"/>
+  </g>
+
+  <!-- Crisp Vector Wordmark: A I [Gold Gate O] N A -->
+  <g transform="translate(152 178)">
+    <!-- A (teal) -->
+    <path d="M 8 118 L 54 6 L 100 118 M 25 82 H 83"
+          fill="none" stroke="url(#tealAiD)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" filter="url(#softGlowD)"/>
+
+    <!-- I signal gate (teal with top & bottom cap bars) -->
+    <g stroke="url(#tealAiD)" stroke-linecap="round" filter="url(#softGlowD)">
+      <line x1="126" y1="6" x2="158" y2="6" stroke-width="4.5"/>
+      <line x1="142" y1="22" x2="142" y2="102" stroke-width="13"/>
+      <line x1="126" y1="118" x2="158" y2="118" stroke-width="4.5"/>
+    </g>
+
+    <!-- O split I/O gate in rich GOLD (User request: Use gold color for O) -->
+    <g fill="none" stroke="url(#goldOD)" stroke-width="13" stroke-linecap="round" filter="url(#softGlowD)">
+      <path d="M 244 8 A 54 54 0 0 0 244 116"/>
+      <path d="M 262 8 A 54 54 0 0 1 262 116"/>
+    </g>
+
+    <!-- N (crisp light ink) -->
+    <path d="M 352 116 V 8 L 434 116 V 8"
+          fill="none" stroke="#ebf3f7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- A (crisp light ink) -->
+    <path d="M 472 118 L 518 6 L 564 118 M 489 82 H 547"
+          fill="none" stroke="#ebf3f7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Resonance Nodes & Curved Bridge (Teal Alpha -> Gold Omega) -->
+    <g transform="translate(0 132)">
+      <!-- Left α badge under A/AI -->
+      <circle cx="54" cy="24" r="19" fill="#0b151c" stroke="#54c7bc" stroke-opacity="0.7" stroke-width="2"/>
+      <circle cx="54" cy="24" r="26" fill="none" stroke="#54c7bc" stroke-opacity="0.22" stroke-width="1.2"/>
+      <text x="54" y="30" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="21" fill="#8ff5e3">α</text>
+
+      <!-- Connecting resonance arc -->
+      <path d="M 74 32 C 128 62, 180 62, 232 32" fill="none" stroke="url(#arcBridgeD)" stroke-width="2.2" filter="url(#softGlowD)"/>
+      <circle cx="78" cy="34" r="3" fill="#54c7bc"/>
+      <circle cx="228" cy="34" r="3" fill="#ebb35e"/>
+
+      <!-- Right Ω badge directly under Gold O -->
+      <circle cx="253" cy="24" r="19" fill="#0b151c" stroke="#ebb35e" stroke-opacity="0.85" stroke-width="2"/>
+      <circle cx="253" cy="24" r="26" fill="none" stroke="#ebb35e" stroke-opacity="0.26" stroke-width="1.2"/>
+      <text x="253" y="31" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="20" fill="#fae3a8">Ω</text>
+    </g>
+  </g>
+</svg>
