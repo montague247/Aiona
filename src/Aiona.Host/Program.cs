@@ -28,6 +28,7 @@ public static class Program
 {
     public static async Task Main(string[] args)
     {
+        AionaBanner.Print();
         AionaLogging.ConfigureGlobalLogger();
         try
         {

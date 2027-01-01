@@ -16,4 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Charon\src\Charon.Core\Charon.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\BANNER" LogicalName="Aiona.Core.BANNER" />
+  </ItemGroup>
 </Project>
