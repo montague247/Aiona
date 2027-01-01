@@ -362,7 +362,7 @@ dotnet publish src/Aiona.Console -c Release -o artifacts/console
 
 ### `Aiona.Host` (Minimal API & SSE Server)
 
-[src/Aiona.Host/Program.cs](src/Aiona.Host/Program.cs) hosts the stateful `AionaBrainEngine` alongside SQLite 6-tier memory, the tool registry (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`), `WorkerSupervisorHostedService`, `BrainInactivityMonitorWorker`, and `OllamaChatClient`.
+[src/Aiona.Host/Program.cs](src/Aiona.Host/Program.cs) hosts the stateful `AionaBrainEngine` alongside SQLite 6-tier memory, the tool registry (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`), `WorkerSupervisorHostedService`, `BrainInactivityMonitorWorker`, and `OllamaChatClient`.
 
 **Configuration & Runtime Paths (relative to working directory):**
 - **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
@@ -392,7 +392,9 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
 | `GET /api/audio-archive` | Returns Audio Archive status (`active`, resolved `environment`, `archiveDirectory`, `entryCount`, `totalBytes`). |
 | `GET /api/audio-archive/recent` | Lists recent archived wake-word match metadata entries (`?limit=20`, up to `100`). |
-| `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`). |
+| `POST /api/speaker/register` | Invokes `aiona.speaker.register` (`Tier0ReadOnly`) to prompt for name, assign a unique `speaker_id`, return localized calibration phrases, or enroll from WAVs / live mic (`en`, `de`, `fr`, `es`). |
+| `POST /api/speaker/reload` | Sends `reload_speakers` to the running wake-word worker so updated `models/speaker/profiles.json` take effect without restarting `Aiona.Host`. |
+| `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`). |
 | `GET /api/workers` | Lists supervised worker statuses (`WorkerHealthStatus`) and platform-specific IPC endpoints. |
 | `GET /api/registry` | Returns the loaded `AiRegistryDocument`. |
 | `POST /api/memory/recall` | Queries `HybridMemoryRetriever`. JSON body: `{"query": "..."}`. |
@@ -417,6 +419,52 @@ When enabled, Aiona keeps a bounded RAM pre-roll buffer and saves only audio seg
 
 - **Environment default (`enabled: null`)**: Automatically **active (`true`) in DEV** (`ASPNETCORE_ENVIRONMENT=Development`, `DOTNET_ENVIRONMENT=Development`, or `AIONA_ENV=dev`, including `dotnet run` via [launchSettings.json](src/Aiona.Host/Properties/launchSettings.json)) and **inactive (`false`) otherwise** (such as published binaries / `Production`).
 - **Explicit configuration**: Override `audio_archive` in [config/ui.json](config/ui.json) or `config/aiona.brain.json` (`"enabled": true | false`, `"archive_dir"`, `"capture_wakeword_matches"`, `"wakeword_pre_roll_seconds"`, `"max_retention_days"`), or pass `--audio-archive auto|on|off`, `--archive-dir`, and `--archive-pre-roll` to `services/wakeword`.
+
+### Registering a Speaker in Multiple Languages (with `Aiona.Host` Running)
+
+While `Aiona.Host` is running (e.g., on `http://127.0.0.1:8765`), you can enroll new speakers via `POST /api/speaker/register` (backed by [RegisterSpeakerTool](src/Aiona.Tools/Builtins/RegisterSpeakerTool.cs), `Tier0ReadOnly` so unregistered `Guest` callers can invoke it). Supported languages are `en`, `de`, `fr`, and `es` (including aliases such as `en-US`, `English`, `de-DE`, `German`).
+
+1. **Start without a `name` to ask for the speaker's name and reserve a unique `speaker_id`**:
+
+```bash
+# German prompt
+curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
+  -H "Content-Type: application/json" \
+  -d '{"language":"de"}'
+
+# English prompt
+curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
+  -H "Content-Type: application/json" \
+  -d '{"language":"en"}'
+```
+
+Response contains `status: "awaiting_name"`, `needs_name: true`, a generated unique `speaker_id` (e.g. `spk_7dcf34`), and a localized `spokenHint` asking for the speaker's name.
+
+2. **Supply the speaker's `name` (and optional `speakerId`) to retrieve localized calibration sentences**:
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Anna","speakerId":"spk_7dcf34","language":"de","samples":4}'
+```
+
+This returns `status: "awaiting_samples"` with 4 German calibration sentences in `summaryJson`.
+
+3. **Complete enrollment immediately using WAV files (`audioFiles`) or live microphone capture (`captureLive: true`)**:
+
+```bash
+# Enroll from existing 16 kHz WAV files (non-interactive)
+curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Anna","language":"de","audioFiles":["path/to/clip1.wav","path/to/clip2.wav"]}'
+
+# Or trigger live microphone capture directly via Aiona.Host
+curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"John","language":"en","captureLive":true,"samples":4}'
+```
+
+When `audioFiles` or `captureLive: true` completes, `Aiona.Host` runs [services/speaker/register.py](services/speaker/register.py) (`--speaker-id`, `--language`, `--json`), writes the unique `speaker_id` and language into `models/speaker/profiles.json` (saving WAVs under `models/speaker/recordings/<speaker_id>/`), and automatically signals the running `PythonWakewordWorker` (`reload_speakers`) so wake-word speaker identification recognizes the newly registered speaker without restarting `Aiona.Host` (you can also call `POST /api/speaker/reload` manually after external CLI registrations).
 
 ---
 
