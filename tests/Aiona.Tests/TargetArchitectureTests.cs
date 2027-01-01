@@ -56,6 +56,18 @@ public sealed class TargetArchitectureTests
         Assert.NotEmpty(registry.Models);
         Assert.True(registry.RoutingProfiles.ContainsKey("chat"));
 
+        // Every provider must have at least one registered model and unique (provider, model) pairs.
+        var modelsByProvider = registry.Models
+            .GroupBy(m => m.Provider, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (var provider in registry.Providers)
+        {
+            Assert.True(modelsByProvider.TryGetValue(provider.Id, out var list), $"Provider '{provider.Id}' has no models registered.");
+            Assert.NotEmpty(list);
+            var uniqueIds = list.Select(m => m.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            Assert.Equal(list.Count, uniqueIds);
+        }
+
         var router = new RegistryLlmRouter(registry);
         var chatRoute = router.ResolveRoute("chat", includesPrivateMemory: true, allowCloudFallback: false);
         Assert.Equal("local_only", chatRoute.Model.PrivacyTier);

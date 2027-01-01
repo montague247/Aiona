@@ -139,14 +139,14 @@ Aiona/
 │   ├── Aiona.Console/           # [85%] NativeAOT CLI binary `Aiona` (`doctor`, `registry`, `demo`)
 │   └── Aiona.AppHost/           # [0% - Planned] .NET Aspire local orchestrator & OTel dashboard
 ├── tests/
-│   └── Aiona.Tests/             # [Implemented] 15 passing xUnit tests (Brain, Memory, Tools, Registry, Wakeword, Archive)
+│   └── Aiona.Tests/             # [Implemented] 22 passing xUnit tests (Brain, Memory, Tools, Registry, Wakeword, Archive, STT)
 ├── services/                    # Standalone Python ML/audio workers & prototyping UI
 │   ├── wakeword/                # [90%] Training, CLI testing, `--worker` JSON-Lines IPC, `audio_archive.py`
 │   ├── speaker/                 # [Implemented standalone] WeSpeaker enrollment & continuous identification
 │   ├── tts/                     # [Implemented standalone] Piper + Chatterbox Multilingual V3 + Corona FFT
 │   └── ui/                      # [Implemented prototype] Web + PySide6 Corona UI (`engine.py`, `stt.py`, `ollama_client.py`)
 ├── config/
-│   ├── ai_registry.json         # [Implemented] Sanitized catalog of 13 providers, 22 models & 10 routing roles
+│   ├── ai_registry.json         # [Implemented] Sanitized catalog of 13 providers, 145 models & 10 routing roles
 │   ├── ui.json                  # [Implemented] Testing UI, audio pipeline & `audio_archive` config
 │   ├── wakeword_training.json   # [Implemented] Global & multi-language wake-word training configuration
 │   └── aiona.brain.json         # [Optional override] Unified Brain root config (falls back to ui.json/defaults)
