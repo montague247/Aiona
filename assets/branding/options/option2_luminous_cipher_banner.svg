@@ -21,7 +21,7 @@
     <line x1="1040" y1="0" x2="1040" y2="420"/>
   </g>
 
-  <!-- Right-side cipher signal nodes -->
+  <!-- Emblem -->
   <g transform="translate(88 96) scale(0.46)">
     <rect width="512" height="512" rx="112" fill="#0d1521" stroke="#223247" stroke-width="4"/>
     <g transform="translate(56 122)">
@@ -36,22 +36,14 @@
     </g>
   </g>
 
-  <!-- Lettered Cipher Matrix -->
-  <g transform="translate(390 155)">
-    <text font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="94" font-weight="800" letter-spacing="18">
+  <!-- Wordmark + Pure Geometric Arc -->
+  <g transform="translate(410 228)">
+    <text font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="102" font-weight="800" letter-spacing="18">
       <tspan fill="#ebf3f7">A</tspan><tspan fill="#54c7bc">I</tspan><tspan fill="#88a7f2">O</tspan><tspan fill="#a1bac7">N</tspan><tspan fill="#ebb35e">A</tspan>
     </text>
 
-    <!-- Positional indices & meanings -->
-    <g transform="translate(12 42)" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="16" font-weight="600">
-      <rect x="0" y="0" width="128" height="32" rx="8" fill="#54c7bc" fill-opacity="0.16" stroke="#54c7bc" stroke-opacity="0.5"/>
-      <text x="64" y="21" text-anchor="middle" fill="#8ff5e3">1–2 · AI</text>
-
-      <rect x="148" y="0" width="128" height="32" rx="8" fill="#88a7f2" fill-opacity="0.16" stroke="#88a7f2" stroke-opacity="0.5"/>
-      <text x="212" y="21" text-anchor="middle" fill="#b4cbff">2–3 · IO</text>
-
-      <rect x="296" y="0" width="176" height="32" rx="8" fill="#ebb35e" fill-opacity="0.16" stroke="#ebb35e" stroke-opacity="0.5"/>
-      <text x="384" y="21" text-anchor="middle" fill="#f7da9c">5 → 3 · Ω → Α</text>
-    </g>
+    <path d="M 392 28 C 392 78, 198 78, 198 28" fill="none" stroke="url(#cyanIndigoB2)" stroke-width="2.5" stroke-dasharray="6 6" opacity="0.85"/>
+    <circle cx="392" cy="28" r="4" fill="#ebb35e"/>
+    <circle cx="198" cy="28" r="4" fill="#88a7f2"/>
   </g>
 </svg>

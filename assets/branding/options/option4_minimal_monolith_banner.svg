@@ -10,12 +10,9 @@
     <circle cx="256" cy="320" r="18" fill="#54c7bc"/>
   </g>
 
-  <g transform="translate(380 185)">
-    <text font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="88" font-weight="700" letter-spacing="10" fill="#f5f8fa">
+  <g transform="translate(380 212)">
+    <text font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="100" font-weight="700" letter-spacing="12" fill="#f5f8fa">
       Aiona
-    </text>
-    <text x="4" y="48" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="18" fill="#76919f" letter-spacing="2">
-      AI [1..2]  ·  IO [2..3]  ·  Ω → Α [5..3]
     </text>
   </g>
 </svg>
