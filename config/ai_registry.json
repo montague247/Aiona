@@ -1,0 +1,1209 @@
+{
+  "schema_version": "1.0.0",
+  "registry_name": "aiona-ai-registry",
+  "description": "Central registry of AI providers, models, capabilities, hardware tiers, pricing, and routing policies for Aiona. Contains no credentials, users, filesystem paths, or network URIs.",
+  "privacy_tiers": {
+    "local_only": {
+      "label": "Local Only",
+      "data_leaves_host": false,
+      "allowed_for_private_memory": true,
+      "pii_redaction_required": false
+    },
+    "private_network": {
+      "label": "Private Self-Hosted Network",
+      "data_leaves_host": true,
+      "allowed_for_private_memory": true,
+      "pii_redaction_required": false
+    },
+    "external_cloud": {
+      "label": "External Cloud API",
+      "data_leaves_host": true,
+      "allowed_for_private_memory": false,
+      "pii_redaction_required": true
+    }
+  },
+  "providers": [
+    {
+      "id": "ollama",
+      "display_name": "Ollama",
+      "category": "local_llm_runtime",
+      "deployment": "local",
+      "protocol": "ollama_json",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 120,
+      "notes": "Primary local LLM and embedding inference runtime."
+    },
+    {
+      "id": "llama_cpp",
+      "display_name": "llama.cpp Server",
+      "category": "local_llm_runtime",
+      "deployment": "local",
+      "protocol": "openai_compatible",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 120,
+      "notes": "Lightweight GGUF inference engine for CPU, Metal, and CUDA."
+    },
+    {
+      "id": "mlx_lm",
+      "display_name": "Apple MLX LM",
+      "category": "local_llm_runtime",
+      "deployment": "local",
+      "protocol": "openai_compatible",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": false,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 90,
+      "notes": "Unified-memory Apple Silicon optimized inference backend."
+    },
+    {
+      "id": "vllm",
+      "display_name": "vLLM",
+      "category": "self_hosted_llm_runtime",
+      "deployment": "self_hosted",
+      "protocol": "openai_compatible",
+      "auth_required": true,
+      "auth_method": "bearer_token",
+      "privacy_tier": "private_network",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 60,
+      "notes": "High-throughput workstation or homelab GPU serving."
+    },
+    {
+      "id": "sherpa_onnx",
+      "display_name": "sherpa-onnx",
+      "category": "on_device_speech",
+      "deployment": "local",
+      "protocol": "in_process",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": false,
+        "streaming": true,
+        "tool_calling": false,
+        "structured_output": false,
+        "embeddings": false,
+        "vision": false,
+        "audio_input": true,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 15,
+      "notes": "On-device ONNX inference for Silero VAD, WeSpeaker speaker recognition, and Whisper STT."
+    },
+    {
+      "id": "openwakeword",
+      "display_name": "openWakeWord",
+      "category": "on_device_speech",
+      "deployment": "local",
+      "protocol": "in_process",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": false,
+        "streaming": true,
+        "tool_calling": false,
+        "structured_output": false,
+        "embeddings": false,
+        "vision": false,
+        "audio_input": true,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 5,
+      "notes": "Always-on local wake-word detection from 16 kHz PCM frames."
+    },
+    {
+      "id": "piper_tts",
+      "display_name": "Piper TTS",
+      "category": "on_device_speech",
+      "deployment": "local",
+      "protocol": "in_process",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": false,
+        "streaming": true,
+        "tool_calling": false,
+        "structured_output": false,
+        "embeddings": false,
+        "vision": false,
+        "audio_input": false,
+        "audio_output": true
+      },
+      "default_timeout_seconds": 20,
+      "notes": "Ultra-low-latency CPU VITS neural text-to-speech."
+    },
+    {
+      "id": "resemble_chatterbox",
+      "display_name": "Resemble Chatterbox",
+      "category": "on_device_speech",
+      "deployment": "local",
+      "protocol": "in_process",
+      "auth_required": false,
+      "auth_method": "none",
+      "privacy_tier": "local_only",
+      "capabilities": {
+        "chat": false,
+        "streaming": false,
+        "tool_calling": false,
+        "structured_output": false,
+        "embeddings": false,
+        "vision": false,
+        "audio_input": true,
+        "audio_output": true
+      },
+      "default_timeout_seconds": 60,
+      "notes": "Expressive 23-language neural TTS with zero-shot reference voice conditioning."
+    },
+    {
+      "id": "openai",
+      "display_name": "OpenAI",
+      "category": "cloud_api",
+      "deployment": "cloud",
+      "protocol": "openai_responses",
+      "auth_required": true,
+      "auth_method": "bearer_token",
+      "privacy_tier": "external_cloud",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": true,
+        "audio_output": true
+      },
+      "default_timeout_seconds": 60,
+      "notes": "Optional external cloud provider gated by privacy policy and redaction."
+    },
+    {
+      "id": "anthropic",
+      "display_name": "Anthropic",
+      "category": "cloud_api",
+      "deployment": "cloud",
+      "protocol": "anthropic_messages",
+      "auth_required": true,
+      "auth_method": "header_token",
+      "privacy_tier": "external_cloud",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": false,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 60,
+      "notes": "Optional external cloud provider for complex reasoning and tool use."
+    },
+    {
+      "id": "google_gemini",
+      "display_name": "Google Gemini",
+      "category": "cloud_api",
+      "deployment": "cloud",
+      "protocol": "gemini_generate_content",
+      "auth_required": true,
+      "auth_method": "header_token",
+      "privacy_tier": "external_cloud",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": true,
+        "audio_output": true
+      },
+      "default_timeout_seconds": 60,
+      "notes": "Optional multimodal cloud provider with large context window."
+    },
+    {
+      "id": "mistral",
+      "display_name": "Mistral AI",
+      "category": "cloud_api",
+      "deployment": "cloud",
+      "protocol": "openai_compatible",
+      "auth_required": true,
+      "auth_method": "bearer_token",
+      "privacy_tier": "external_cloud",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": true,
+        "vision": true,
+        "audio_input": false,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 60,
+      "notes": "Strong European multilingual support (DE, EN, FR, ES, IT)."
+    },
+    {
+      "id": "groq",
+      "display_name": "Groq",
+      "category": "cloud_api",
+      "deployment": "cloud",
+      "protocol": "openai_compatible",
+      "auth_required": true,
+      "auth_method": "bearer_token",
+      "privacy_tier": "external_cloud",
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "tool_calling": true,
+        "structured_output": true,
+        "embeddings": false,
+        "vision": true,
+        "audio_input": true,
+        "audio_output": false
+      },
+      "default_timeout_seconds": 30,
+      "notes": "Ultra-low-latency LPU inference for open-weight models."
+    }
+  ],
+  "models": [
+    {
+      "id": "gpt-oss:20b",
+      "display_name": "GPT-OSS 20B",
+      "provider": "ollama",
+      "family": "gpt-oss",
+      "modality": "text",
+      "roles": ["chat", "reasoning", "memory_consolidation"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": false,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it"],
+      "context_window_tokens": 131072,
+      "max_output_tokens": 16384,
+      "parameter_size": "20B",
+      "quantization": "MXFP4",
+      "resource_requirements": {
+        "min_ram_gb": 16,
+        "recommended_ram_gb": 24,
+        "min_vram_gb": 14,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "medium",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "temperature": 0.7,
+        "strip_thinking_for_tts": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "qwen3:14b",
+      "display_name": "Qwen 3 14B",
+      "provider": "ollama",
+      "family": "qwen3",
+      "modality": "text",
+      "roles": ["chat", "reasoning", "tool_calling", "memory_consolidation"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": false,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "zh", "ja", "ko"],
+      "context_window_tokens": 40960,
+      "max_output_tokens": 8192,
+      "parameter_size": "14B",
+      "quantization": "Q4_K_M",
+      "resource_requirements": {
+        "min_ram_gb": 16,
+        "recommended_ram_gb": 24,
+        "min_vram_gb": 10,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "medium",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "temperature": 0.6,
+        "strip_thinking_for_tts": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "qwen3:4b",
+      "display_name": "Qwen 3 4B",
+      "provider": "ollama",
+      "family": "qwen3",
+      "modality": "text",
+      "roles": ["router", "translation", "fast_chat"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": false,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "zh", "ja"],
+      "context_window_tokens": 40960,
+      "max_output_tokens": 4096,
+      "parameter_size": "4B",
+      "quantization": "Q4_K_M",
+      "resource_requirements": {
+        "min_ram_gb": 8,
+        "recommended_ram_gb": 16,
+        "min_vram_gb": 4,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "fast",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "temperature": 0.2,
+        "strip_thinking_for_tts": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "llama3.2:3b",
+      "display_name": "Llama 3.2 3B",
+      "provider": "ollama",
+      "family": "llama3.2",
+      "modality": "text",
+      "roles": ["router", "fast_chat"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": false,
+        "vision": false,
+        "multilingual": true
+      },
+      "languages": ["en", "de", "fr", "es", "it", "pt"],
+      "context_window_tokens": 131072,
+      "max_output_tokens": 4096,
+      "parameter_size": "3B",
+      "quantization": "Q4_K_M",
+      "resource_requirements": {
+        "min_ram_gb": 8,
+        "recommended_ram_gb": 12,
+        "min_vram_gb": 3,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "fast",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Llama-3.2-Community",
+      "recommended_params": {
+        "temperature": 0.3,
+        "strip_thinking_for_tts": false
+      },
+      "status": "active"
+    },
+    {
+      "id": "gemma3:12b",
+      "display_name": "Gemma 3 12B",
+      "provider": "ollama",
+      "family": "gemma3",
+      "modality": "multimodal",
+      "roles": ["chat", "vision"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": false,
+        "json_schema": true,
+        "thinking_reasoning": false,
+        "vision": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "nl", "pl", "ja"],
+      "context_window_tokens": 131072,
+      "max_output_tokens": 8192,
+      "parameter_size": "12B",
+      "quantization": "Q4_K_M",
+      "resource_requirements": {
+        "min_ram_gb": 16,
+        "recommended_ram_gb": 24,
+        "min_vram_gb": 9,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Gemma-Terms-of-Use",
+      "recommended_params": {
+        "temperature": 0.6,
+        "strip_thinking_for_tts": false
+      },
+      "status": "active"
+    },
+    {
+      "id": "qwen2.5vl:7b",
+      "display_name": "Qwen 2.5 VL 7B",
+      "provider": "ollama",
+      "family": "qwen2.5vl",
+      "modality": "multimodal",
+      "roles": ["vision"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": false,
+        "json_schema": true,
+        "thinking_reasoning": false,
+        "vision": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "zh"],
+      "context_window_tokens": 32768,
+      "max_output_tokens": 4096,
+      "parameter_size": "7B",
+      "quantization": "Q4_K_M",
+      "resource_requirements": {
+        "min_ram_gb": 12,
+        "recommended_ram_gb": 16,
+        "min_vram_gb": 7,
+        "hardware_targets": ["apple_silicon_mps", "cuda"]
+      },
+      "latency_profile": "low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "temperature": 0.3,
+        "strip_thinking_for_tts": false
+      },
+      "status": "active"
+    },
+    {
+      "id": "bge-m3",
+      "display_name": "BAAI BGE-M3",
+      "provider": "ollama",
+      "family": "bge",
+      "modality": "embedding",
+      "roles": ["embeddings", "memory_retrieval", "tool_retrieval"],
+      "capabilities": {
+        "streaming": false,
+        "tool_calling": false,
+        "json_schema": false,
+        "thinking_reasoning": false,
+        "vision": false,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "zh"],
+      "context_window_tokens": 8192,
+      "embedding_dimensions": 1024,
+      "parameter_size": "568M",
+      "quantization": "FP16",
+      "resource_requirements": {
+        "min_ram_gb": 4,
+        "recommended_ram_gb": 8,
+        "min_vram_gb": 2,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "nomic-embed-text",
+      "display_name": "Nomic Embed Text v1.5",
+      "provider": "ollama",
+      "family": "nomic-embed",
+      "modality": "embedding",
+      "roles": ["embeddings", "memory_retrieval"],
+      "capabilities": {
+        "streaming": false,
+        "tool_calling": false,
+        "json_schema": false,
+        "thinking_reasoning": false,
+        "vision": false,
+        "multilingual": false
+      },
+      "languages": ["en"],
+      "context_window_tokens": 8192,
+      "embedding_dimensions": 768,
+      "parameter_size": "137M",
+      "quantization": "FP16",
+      "resource_requirements": {
+        "min_ram_gb": 2,
+        "recommended_ram_gb": 4,
+        "min_vram_gb": 1,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "status": "active"
+    },
+    {
+      "id": "gpt-4.1",
+      "display_name": "GPT-4.1",
+      "provider": "openai",
+      "family": "gpt-4.1",
+      "modality": "multimodal",
+      "roles": ["chat", "reasoning", "tool_calling", "vision"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": false,
+        "vision": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "ja", "zh"],
+      "context_window_tokens": 1047576,
+      "max_output_tokens": 32768,
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 2.0,
+        "output_per_1m_tokens": 8.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "display_name": "GPT-4.1 Mini",
+      "provider": "openai",
+      "family": "gpt-4.1",
+      "modality": "multimodal",
+      "roles": ["router", "fast_chat", "tool_calling"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": false,
+        "vision": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "ja", "zh"],
+      "context_window_tokens": 1047576,
+      "max_output_tokens": 32768,
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.4,
+        "output_per_1m_tokens": 1.6
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "display_name": "Claude Sonnet 4.5",
+      "provider": "anthropic",
+      "family": "claude-4.5",
+      "modality": "multimodal",
+      "roles": ["chat", "reasoning", "tool_calling", "vision"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "ja", "zh"],
+      "context_window_tokens": 200000,
+      "max_output_tokens": 64000,
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 3.0,
+        "output_per_1m_tokens": 15.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "display_name": "Gemini 2.5 Flash",
+      "provider": "google_gemini",
+      "family": "gemini-2.5",
+      "modality": "multimodal",
+      "roles": ["fast_chat", "router", "vision", "tool_calling"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "ja", "zh"],
+      "context_window_tokens": 1048576,
+      "max_output_tokens": 65536,
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.15,
+        "output_per_1m_tokens": 0.6
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "display_name": "Gemini 2.5 Pro",
+      "provider": "google_gemini",
+      "family": "gemini-2.5",
+      "modality": "multimodal",
+      "roles": ["reasoning", "chat", "vision", "tool_calling"],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it", "ja", "zh"],
+      "context_window_tokens": 1048576,
+      "max_output_tokens": 65536,
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "medium",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 1.25,
+        "output_per_1m_tokens": 10.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
+    },
+    {
+      "id": "whisper-base",
+      "display_name": "Whisper Base (Multilingual)",
+      "provider": "sherpa_onnx",
+      "family": "whisper",
+      "modality": "stt",
+      "roles": ["stt"],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en"],
+      "input_sample_rate_hz": 16000,
+      "parameter_size": "74M",
+      "quantization": "ONNX-INT8",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 2,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "whisper-small",
+      "display_name": "Whisper Small (Multilingual)",
+      "provider": "sherpa_onnx",
+      "family": "whisper",
+      "modality": "stt",
+      "roles": ["stt"],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en", "fr", "es", "it"],
+      "input_sample_rate_hz": 16000,
+      "parameter_size": "244M",
+      "quantization": "ONNX-INT8",
+      "resource_requirements": {
+        "min_ram_gb": 2,
+        "recommended_ram_gb": 4,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "wespeaker-resnet34-lm",
+      "display_name": "WeSpeaker ResNet34-LM",
+      "provider": "sherpa_onnx",
+      "family": "wespeaker",
+      "modality": "speaker_embedding",
+      "roles": ["speaker_id"],
+      "capabilities": {
+        "streaming": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en"],
+      "input_sample_rate_hz": 16000,
+      "embedding_dimensions": 256,
+      "parameter_size": "6.6M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 2,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "cosine_threshold": 0.55,
+        "min_margin": 0.03
+      },
+      "status": "active"
+    },
+    {
+      "id": "silero-vad",
+      "display_name": "Silero VAD",
+      "provider": "sherpa_onnx",
+      "family": "silero",
+      "modality": "vad",
+      "roles": ["vad"],
+      "capabilities": {
+        "streaming": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en"],
+      "input_sample_rate_hz": 16000,
+      "parameter_size": "2M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 1,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "recommended_params": {
+        "vad_threshold": 0.5
+      },
+      "status": "active"
+    },
+    {
+      "id": "aiona",
+      "display_name": "Aiona Wakeword (DE+EN)",
+      "provider": "openwakeword",
+      "family": "openwakeword-dnn",
+      "modality": "wakeword",
+      "roles": ["wakeword"],
+      "capabilities": {
+        "streaming": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": ["de", "en"],
+      "input_sample_rate_hz": 16000,
+      "parameter_size": "0.25M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 1,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "recommended_params": {
+        "threshold": 0.5,
+        "debounce_seconds": 2.0
+      },
+      "status": "active"
+    },
+    {
+      "id": "piper-de-thorsten-medium",
+      "display_name": "Piper German Thorsten (Medium)",
+      "provider": "piper_tts",
+      "family": "vits-piper",
+      "modality": "tts",
+      "roles": ["tts", "fast_tts"],
+      "capabilities": {
+        "streaming": true,
+        "audio_output": true,
+        "multilingual": false
+      },
+      "languages": ["de"],
+      "voice_gender": "male",
+      "output_sample_rate_hz": 22050,
+      "parameter_size": "63M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 2,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "piper-de-kerstin-medium",
+      "display_name": "Piper German Kerstin (Medium)",
+      "provider": "piper_tts",
+      "family": "vits-piper",
+      "modality": "tts",
+      "roles": ["tts", "fast_tts"],
+      "capabilities": {
+        "streaming": true,
+        "audio_output": true,
+        "multilingual": false
+      },
+      "languages": ["de"],
+      "voice_gender": "female",
+      "output_sample_rate_hz": 22050,
+      "parameter_size": "63M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 2,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "piper-en-amy-medium",
+      "display_name": "Piper English Amy (Medium)",
+      "provider": "piper_tts",
+      "family": "vits-piper",
+      "modality": "tts",
+      "roles": ["tts", "fast_tts", "reference_prompt"],
+      "capabilities": {
+        "streaming": true,
+        "audio_output": true,
+        "multilingual": false
+      },
+      "languages": ["en"],
+      "voice_gender": "female",
+      "output_sample_rate_hz": 22050,
+      "parameter_size": "63M",
+      "quantization": "ONNX-FP32",
+      "resource_requirements": {
+        "min_ram_gb": 1,
+        "recommended_ram_gb": 2,
+        "min_vram_gb": 0,
+        "hardware_targets": ["cpu"]
+      },
+      "latency_profile": "ultra_low",
+      "quality_tier": "balanced",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active"
+    },
+    {
+      "id": "chatterbox-multilingual-v3",
+      "display_name": "Chatterbox Multilingual V3",
+      "provider": "resemble_chatterbox",
+      "family": "chatterbox-mtl",
+      "modality": "tts",
+      "roles": ["tts", "expressive_tts", "wakeword_synthesis"],
+      "capabilities": {
+        "streaming": false,
+        "audio_output": true,
+        "zero_shot_voice_cloning": true,
+        "emotion_control": true,
+        "multilingual": true
+      },
+      "languages": [
+        "ar", "da", "de", "el", "en", "es", "fi", "fr",
+        "he", "hi", "it", "ja", "ko", "ms", "nl", "no",
+        "pl", "pt", "ru", "sv", "sw", "tr", "zh"
+      ],
+      "voice_gender": "adaptive_by_prompt",
+      "output_sample_rate_hz": 24000,
+      "parameter_size": "500M",
+      "quantization": "FP32",
+      "resource_requirements": {
+        "min_ram_gb": 8,
+        "recommended_ram_gb": 16,
+        "min_vram_gb": 4,
+        "hardware_targets": ["apple_silicon_mps", "cuda", "cpu"]
+      },
+      "latency_profile": "medium",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "recommended_params": {
+        "exaggeration": 0.5,
+        "cfg_weight": 0.5,
+        "temperature": 0.8
+      },
+      "status": "active"
+    }
+  ],
+  "routing_profiles": {
+    "chat": {
+      "description": "Primary voice conversation and tool execution brain.",
+      "primary": { "provider": "ollama", "model": "gpt-oss:20b" },
+      "fallbacks": [
+        { "provider": "ollama", "model": "qwen3:14b" },
+        { "provider": "ollama", "model": "llama3.2:3b" }
+      ],
+      "allowed_privacy_tiers": ["local_only", "private_network"],
+      "max_first_token_ms": 1500
+    },
+    "router": {
+      "description": "Fast classification for intent routing, barge-in detection, and query rewrite.",
+      "primary": { "provider": "ollama", "model": "qwen3:4b" },
+      "fallbacks": [
+        { "provider": "ollama", "model": "llama3.2:3b" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 200
+    },
+    "memory_consolidation": {
+      "description": "Offline standby job for episodic compression and semantic triple extraction.",
+      "primary": { "provider": "ollama", "model": "qwen3:14b" },
+      "fallbacks": [
+        { "provider": "ollama", "model": "gpt-oss:20b" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 10000
+    },
+    "embeddings": {
+      "description": "Dense vector generation for hybrid memory and tool retrieval.",
+      "primary": { "provider": "ollama", "model": "bge-m3" },
+      "fallbacks": [
+        { "provider": "ollama", "model": "nomic-embed-text" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 50
+    },
+    "vision": {
+      "description": "On-demand image and screen understanding.",
+      "primary": { "provider": "ollama", "model": "qwen2.5vl:7b" },
+      "fallbacks": [
+        { "provider": "ollama", "model": "gemma3:12b" }
+      ],
+      "allowed_privacy_tiers": ["local_only", "private_network"],
+      "max_first_token_ms": 2500
+    },
+    "stt": {
+      "description": "Post-wakeword speech-to-text transcription and language detection.",
+      "primary": { "provider": "sherpa_onnx", "model": "whisper-base" },
+      "fallbacks": [
+        { "provider": "sherpa_onnx", "model": "whisper-small" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 400
+    },
+    "speaker_id": {
+      "description": "Continuous speaker verification and multi-speaker attribution.",
+      "primary": { "provider": "sherpa_onnx", "model": "wespeaker-resnet34-lm" },
+      "fallbacks": [],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 100
+    },
+    "wakeword": {
+      "description": "Always-on standby wake phrase detection.",
+      "primary": { "provider": "openwakeword", "model": "aiona" },
+      "fallbacks": [],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 80
+    },
+    "tts_expressive": {
+      "description": "Natural multilingual voice synthesis with female reference conditioning.",
+      "primary": { "provider": "resemble_chatterbox", "model": "chatterbox-multilingual-v3" },
+      "fallbacks": [
+        { "provider": "piper_tts", "model": "piper-de-kerstin-medium" },
+        { "provider": "piper_tts", "model": "piper-en-amy-medium" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 1500
+    },
+    "tts_fast": {
+      "description": "Low-latency local TTS fallback.",
+      "primary": { "provider": "piper_tts", "model": "piper-de-thorsten-medium" },
+      "fallbacks": [
+        { "provider": "piper_tts", "model": "piper-de-kerstin-medium" },
+        { "provider": "piper_tts", "model": "piper-en-amy-medium" }
+      ],
+      "allowed_privacy_tiers": ["local_only"],
+      "max_first_token_ms": 120
+    }
+  }
+}

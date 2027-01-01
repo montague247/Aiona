@@ -7,6 +7,7 @@ C# projects and Python services live side by side at the repository root so `.NE
 ```text
 Aiona/
 ├── config/
+│   ├── ai_registry.json         # Sanitized registry of AI providers, models & routing roles
 │   ├── wakeword_training.json   # Global, language/region, and model training config
 │   └── ui.json                  # Testing UI, wakeword, speaker, STT, Ollama & TTS config
 ├── docs/

@@ -119,6 +119,7 @@ Aiona/
 │   ├── tts/
 │   └── ui/                      # Prototyping UI (bridges to Aiona.Host during migration)
 ├── config/
+│   ├── ai_registry.json         # Sanitized catalog of AI providers, models, capabilities & roles
 │   ├── aiona.brain.json         # Unified Brain config (session, routing, memory, tools, policies, workers)
 │   ├── ui.json                  # Testing UI & audio pipeline configuration
 │   └── wakeword_training.json   # Wake-word training pipeline configuration
