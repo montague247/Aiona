@@ -112,7 +112,11 @@ public static class Program
                         ArchiveAudio: archiveActive,
                         ArchiveDirectory: audioArchiveOptions.ArchiveDirectory,
                         ArchivePreRollSeconds: audioArchiveOptions.WakewordPreRollSeconds,
-                        EnvironmentName: env.EnvironmentName);
+                        EnvironmentName: env.EnvironmentName,
+                        IdentifySpeakerOnWakeword: options.IdentifySpeakerOnWakeword,
+                        SpeakerModel: options.SpeakerModel,
+                        SpeakerThreshold: options.SpeakerThreshold,
+                        SpeakerMinMargin: options.SpeakerMinMargin);
                     return new PythonWakewordWorker(workerOpts, sp.GetRequiredService<IWorkerSupervisor>());
                 }
 
@@ -164,12 +168,28 @@ public static class Program
                 var score = req is { Score: > 0 } ? req.Score : 1.0;
                 var nodeId = string.IsNullOrWhiteSpace(req?.NodeId) ? options.NodeId : req.NodeId.Trim();
                 var room = string.IsNullOrWhiteSpace(req?.Room) ? options.Room : req.Room.Trim();
+                var now = DateTimeOffset.UtcNow;
+
+                SpeakerIdentity? speaker = null;
+                if (!string.IsNullOrWhiteSpace(req?.SpeakerId))
+                {
+                    var verified = req.SpeakerVerified ?? !req.SpeakerId.Equals("guest", StringComparison.OrdinalIgnoreCase);
+                    var displayName = string.IsNullOrWhiteSpace(req.SpeakerName) ? req.SpeakerId.Trim() : req.SpeakerName.Trim();
+                    speaker = new SpeakerIdentity(
+                        req.SpeakerId.Trim(),
+                        displayName,
+                        req.SpeakerConfidence ?? 1.0,
+                        req.SpeakerMargin ?? 1.0,
+                        verified ? SpeakerTrustLevel.Verified : SpeakerTrustLevel.Guest,
+                        now);
+                }
 
                 await wakeword.ResetAsync(ct);
                 await archiveStore.RecordWakewordMatchAsync(
-                    new WakewordDetectionEvent(modelId, phrase, score, nodeId, room, DateTimeOffset.UtcNow),
+                    new WakewordDetectionEvent(modelId, phrase, score, nodeId, room, now, Speaker: speaker),
                     options,
                     source: "http_api",
+                    speakerId: speaker?.SpeakerId,
                     cancellationToken: ct);
                 var turn = await brain.HandleWakewordAsync(
                     modelId,
@@ -178,8 +198,23 @@ public static class Program
                     nodeId,
                     room,
                     trailingUtterance: req?.TrailingUtterance,
+                    speaker: speaker,
                     cancellationToken: ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
+            });
+            app.MapPost("/api/speaker/reload", async (IWakewordWorker wakeword, CancellationToken ct) =>
+            {
+                if (wakeword is PythonWakewordWorker pythonWakeword)
+                {
+                    await pythonWakeword.ReloadSpeakerProfilesAsync(ct);
+                }
+
+                return Results.Ok(brainStateOrOk(wakeword));
+                static HostHealthDto brainStateOrOk(IWakewordWorker _)
+                {
+                    var p = PlatformEnvironmentInfo.Detect();
+                    return new HostHealthDto("reloaded", p.Platform.ToString(), p.Architecture.ToString(), p.IsRaspberryPi, 0, 1);
+                }
             });
             app.MapGet("/api/audio-archive", (WakewordAudioArchiveStore archiveStore) =>
                 Results.Ok(archiveStore.GetStatus()));

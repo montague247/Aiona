@@ -43,6 +43,7 @@ from speaker.common import (
     utc_now_iso,
 )
 from speaker.identify import classify_segment
+from speaker.wakeword_id import identify_speaker_from_wakeword_pcm
 from speaker.register import (
     CROSS_SPEAKER_WARN_THRESHOLD,
     MIN_ACCEPTABLE_SPEECH_SECONDS,
@@ -1492,14 +1493,10 @@ class AionaUiEngine:
             self.config.audio_archive.capture_wakeword_matches
             and resolve_audio_archive_enabled(self.config.audio_archive.enabled)
         )
-        ww_ring_buffer = (
-            AudioRingBuffer(
-                sample_rate=SAMPLE_RATE,
-                chunk_samples=WAKEWORD_CHUNK_SAMPLES,
-                pre_roll_seconds=self.config.audio_archive.wakeword_pre_roll_seconds,
-            )
-            if ww_archive_active
-            else None
+        ww_ring_buffer = AudioRingBuffer(
+            sample_rate=SAMPLE_RATE,
+            chunk_samples=WAKEWORD_CHUNK_SAMPLES,
+            pre_roll_seconds=self.config.audio_archive.wakeword_pre_roll_seconds,
         )
         last_live_eval = 0.0
         last_meter_push = 0.0
@@ -1562,8 +1559,7 @@ class AionaUiEngine:
                         while ww_accum.size >= WAKEWORD_CHUNK_SAMPLES:
                             ww_chunk = ww_accum[:WAKEWORD_CHUNK_SAMPLES]
                             ww_accum = ww_accum[WAKEWORD_CHUNK_SAMPLES:]
-                            if ww_ring_buffer is not None:
-                                ww_ring_buffer.append(ww_chunk)
+                            ww_ring_buffer.append(ww_chunk)
                             if self._wakeword_model is None:
                                 continue
                             preds = self._wakeword_model.predict(
@@ -1575,10 +1571,31 @@ class AionaUiEngine:
                             if score >= self.config.wakeword.threshold:
                                 self._wakeword_model.reset()
                                 ww_accum = np.empty(0, dtype=np.int16)
-                                if ww_ring_buffer is not None:
+                                pre_roll_pcm = ww_ring_buffer.snapshot()
+                                ww_ring_buffer.clear()
+
+                                ww_spk_res = None
+                                if self._manager is not None and self._manager.num_speakers > 0 and pre_roll_pcm.size > 0:
+                                    ww_spk_res = identify_speaker_from_wakeword_pcm(
+                                        pre_roll_pcm,
+                                        self._extractor,
+                                        self._manager,
+                                        vad_model_path=self._vad_path,
+                                        threshold=self.config.speaker.threshold,
+                                        min_margin=self.config.speaker.min_margin,
+                                        vad_threshold=self.config.speaker.vad_threshold,
+                                    )
+                                    self._record_speaker_detection(ww_spk_res, stage="wakeword")
+
+                                archived_spk_id = (
+                                    slugify_speaker_name(ww_spk_res.speaker)
+                                    if ww_spk_res is not None and ww_spk_res.matched and ww_spk_res.speaker
+                                    else ("guest" if ww_spk_res is not None else None)
+                                )
+                                if ww_archive_active:
                                     try:
                                         archived = archive_wakeword_match(
-                                            ww_ring_buffer.snapshot(),
+                                            pre_roll_pcm,
                                             archive_dir=self.config.audio_archive.archive_dir,
                                             model_id=self._wakeword_name,
                                             phrase=self._wakeword_display,
@@ -1588,11 +1605,11 @@ class AionaUiEngine:
                                             source="ui_engine",
                                             sample_rate=SAMPLE_RATE,
                                             channels=CHANNELS,
+                                            speaker_id=archived_spk_id,
                                         )
                                         self.add_log("wakeword", f"Archived match audio: {archived.wav_path.name}")
                                     except Exception as exc:
                                         self.add_log("wakeword", f"Audio archive write failed: {exc}", level="warn")
-                                    ww_ring_buffer.clear()
                                 self.add_log(
                                     "wakeword",
                                     f"Detected '{self._wakeword_display}' (score={score:.3f}).",

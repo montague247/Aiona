@@ -1,3 +1,5 @@
+using Aiona.Core.Domain;
+
 namespace Aiona.Workers.Contracts;
 
 public sealed record WakewordDetectionEvent(
@@ -8,4 +10,5 @@ public sealed record WakewordDetectionEvent(
     string Room,
     DateTimeOffset DetectedAtUtc,
     string? AudioArchivePath = null,
-    string? MetadataArchivePath = null);
+    string? MetadataArchivePath = null,
+    SpeakerIdentity? Speaker = null);

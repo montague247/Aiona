@@ -41,6 +41,9 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IAsyncDisposable
     public Task ResetAsync(CancellationToken cancellationToken = default) =>
         SendCommandAsync(new WakewordWorkerCommand("reset"), cancellationToken);
 
+    public Task ReloadSpeakerProfilesAsync(CancellationToken cancellationToken = default) =>
+        SendCommandAsync(new WakewordWorkerCommand("reload_speakers"), cancellationToken);
+
     public async IAsyncEnumerable<WakewordDetectionEvent> StreamActivationsAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -153,6 +156,12 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IAsyncDisposable
         var archiveDir = Path.IsPathRooted(_options.ArchiveDirectory)
             ? _options.ArchiveDirectory
             : Path.Combine(_options.RepoRoot, _options.ArchiveDirectory);
+        var speakerModelsDir = Path.IsPathRooted(_options.SpeakerModelsDirectory)
+            ? _options.SpeakerModelsDirectory
+            : Path.Combine(_options.RepoRoot, _options.SpeakerModelsDirectory);
+        var speakerProfilesPath = Path.IsPathRooted(_options.SpeakerProfilesPath)
+            ? _options.SpeakerProfilesPath
+            : Path.Combine(_options.RepoRoot, _options.SpeakerProfilesPath);
 
         var startInfo = new ProcessStartInfo
         {
@@ -187,6 +196,18 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IAsyncDisposable
         startInfo.ArgumentList.Add(archiveDir);
         startInfo.ArgumentList.Add("--archive-pre-roll");
         startInfo.ArgumentList.Add(_options.ArchivePreRollSeconds.ToString(CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--speaker-id");
+        startInfo.ArgumentList.Add(_options.IdentifySpeakerOnWakeword ? "auto" : "off");
+        startInfo.ArgumentList.Add("--speaker-model");
+        startInfo.ArgumentList.Add(_options.SpeakerModel);
+        startInfo.ArgumentList.Add("--speaker-models-dir");
+        startInfo.ArgumentList.Add(speakerModelsDir);
+        startInfo.ArgumentList.Add("--speaker-profiles");
+        startInfo.ArgumentList.Add(speakerProfilesPath);
+        startInfo.ArgumentList.Add("--speaker-threshold");
+        startInfo.ArgumentList.Add(_options.SpeakerThreshold.ToString(CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--speaker-min-margin");
+        startInfo.ArgumentList.Add(_options.SpeakerMinMargin.ToString(CultureInfo.InvariantCulture));
 
         var existingPythonPath = Environment.GetEnvironmentVariable("PYTHONPATH");
         startInfo.Environment["PYTHONPATH"] = string.IsNullOrWhiteSpace(existingPythonPath)

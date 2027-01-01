@@ -32,7 +32,7 @@ public sealed class WakewordServiceTests
     public void WakewordWorkerProtocolParser_ParsesDetectionAndLifecycleMessages()
     {
         const string detectionLine =
-            """{"type":"wakeword_detected","model_id":"aiona","phrase":"aiona","score":0.9412,"node_id":"desk","room":"studio","detected_at_utc":"2027-01-01T12:00:00+00:00"}""";
+            """{"type":"wakeword_detected","model_id":"aiona","phrase":"aiona","score":0.9412,"node_id":"desk","room":"studio","detected_at_utc":"2027-01-01T12:00:00+00:00","speaker_id":"dirk","speaker_name":"Dirk","speaker_confidence":0.87,"speaker_margin":0.14,"speaker_verified":true}""";
         var parsed = WakewordWorkerProtocolParser.TryParseLine(detectionLine);
         Assert.NotNull(parsed);
         Assert.True(WakewordWorkerProtocolParser.TryToDetectionEvent(parsed, "fallback", "local", "default", out var detection));
@@ -42,6 +42,11 @@ public sealed class WakewordServiceTests
         Assert.Equal(0.9412, detection.Score, precision: 4);
         Assert.Equal("desk", detection.NodeId);
         Assert.Equal("studio", detection.Room);
+        Assert.NotNull(detection.Speaker);
+        Assert.Equal("dirk", detection.Speaker!.SpeakerId);
+        Assert.Equal("Dirk", detection.Speaker.DisplayName);
+        Assert.Equal(0.87, detection.Speaker.Confidence, precision: 2);
+        Assert.Equal(SpeakerTrustLevel.Verified, detection.Speaker.TrustLevel);
 
         const string readyLine = """{"type":"ready","model_id":"aiona","phrase":"aiona"}""";
         var readyMsg = WakewordWorkerProtocolParser.TryParseLine(readyLine);
@@ -108,19 +113,23 @@ public sealed class WakewordServiceTests
         {
             await foreach (var evt in worker.StreamActivationsAsync(cts.Token))
             {
-                await brain.HandleWakewordAsync(evt.ModelId, evt.Phrase, evt.Score, evt.NodeId, evt.Room, cancellationToken: cts.Token);
+                await brain.HandleWakewordAsync(evt.ModelId, evt.Phrase, evt.Score, evt.NodeId, evt.Room, speaker: evt.Speaker, cancellationToken: cts.Token);
                 break;
             }
         }, cts.Token);
 
-        await worker.TriggerAsync(new WakewordDetectionEvent("aiona", "aiona", 0.96, "desk", "studio", DateTimeOffset.UtcNow));
+        var dirk = new SpeakerIdentity("dirk", "Dirk", 0.89, 0.16, SpeakerTrustLevel.Verified, DateTimeOffset.UtcNow);
+        await worker.TriggerAsync(new WakewordDetectionEvent("aiona", "aiona", 0.96, "desk", "studio", DateTimeOffset.UtcNow, Speaker: dirk));
         await consumer;
 
         var snapshot = brain.GetSnapshot();
         Assert.Equal(BrainMode.ActiveListening, snapshot.Mode);
         Assert.Equal(ActivityPhase.Listening, snapshot.Phase);
+        Assert.Equal("dirk", snapshot.CurrentSpeaker.SpeakerId);
+        Assert.True(snapshot.CurrentSpeaker.IsVerified);
         Assert.True(brain.StateStream.TryRead(out var streamed));
         Assert.Equal(BrainMode.ActiveListening, streamed!.Mode);
+        Assert.Equal("dirk", streamed.CurrentSpeaker.SpeakerId);
     }
 
     [Fact]

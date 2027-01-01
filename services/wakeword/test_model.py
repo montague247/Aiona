@@ -379,6 +379,41 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=2.0,
         help="Seconds of pre-roll audio captured up to each wake-word match (default: 2.0)",
     )
+    parser.add_argument(
+        "--speaker-id",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Identify speaker from wake-word audio in worker mode (auto=enabled when profiles exist)",
+    )
+    parser.add_argument(
+        "--speaker-model",
+        default="wespeaker-resnet34-lm",
+        help="Speaker embedding model ID for wake-word speaker identification",
+    )
+    parser.add_argument(
+        "--speaker-models-dir",
+        type=Path,
+        default=REPO_ROOT / "models" / "speaker",
+        help="Directory containing speaker ONNX models",
+    )
+    parser.add_argument(
+        "--speaker-profiles",
+        type=Path,
+        default=REPO_ROOT / "models" / "speaker" / "profiles.json",
+        help="Path to speaker profiles JSON store",
+    )
+    parser.add_argument(
+        "--speaker-threshold",
+        type=float,
+        default=0.55,
+        help="Cosine similarity threshold for wake-word speaker identification (default: 0.55)",
+    )
+    parser.add_argument(
+        "--speaker-min-margin",
+        type=float,
+        default=0.03,
+        help="Minimum similarity margin between top-1 and top-2 speakers (default: 0.03)",
+    )
     return parser.parse_args(argv)
 
 
@@ -413,6 +448,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             audio_archive=args.audio_archive,
             archive_dir=args.archive_dir,
             archive_pre_roll_seconds=args.archive_pre_roll,
+            speaker_id_mode=args.speaker_id,
+            speaker_model=args.speaker_model,
+            speaker_models_dir=args.speaker_models_dir,
+            speaker_profiles_path=args.speaker_profiles,
+            speaker_threshold=args.speaker_threshold,
+            speaker_min_margin=args.speaker_min_margin,
         )
 
     try:

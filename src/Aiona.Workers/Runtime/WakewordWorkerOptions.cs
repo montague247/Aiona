@@ -12,4 +12,10 @@ public sealed record WakewordWorkerOptions(
     bool ArchiveAudio = false,
     string ArchiveDirectory = "data/audio_archive",
     double ArchivePreRollSeconds = 2.0,
-    string EnvironmentName = "Production");
+    string EnvironmentName = "Production",
+    bool IdentifySpeakerOnWakeword = true,
+    string SpeakerModel = "wespeaker-resnet34-lm",
+    string SpeakerModelsDirectory = "models/speaker",
+    string SpeakerProfilesPath = "models/speaker/profiles.json",
+    double SpeakerThreshold = 0.55,
+    double SpeakerMinMargin = 0.03);

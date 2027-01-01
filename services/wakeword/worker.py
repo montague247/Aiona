@@ -48,6 +48,7 @@ def build_detection_event(
     room: str = "default",
     audio_archive_path: Optional[str] = None,
     meta_archive_path: Optional[str] = None,
+    speaker: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Create a wakeword activation payload matching Aiona.Workers JSON contracts."""
     payload: dict[str, Any] = {
@@ -63,6 +64,8 @@ def build_detection_event(
         payload["audio_archive_path"] = audio_archive_path
     if meta_archive_path:
         payload["meta_archive_path"] = meta_archive_path
+    if speaker:
+        payload.update(speaker)
     return payload
 
 
@@ -107,6 +110,34 @@ def _start_stdin_reader(
     return thread
 
 
+def _create_speaker_identifier(
+    mode: str | bool,
+    speaker_model: str,
+    speaker_models_dir: Path,
+    speaker_profiles_path: Path,
+    speaker_threshold: float,
+    speaker_min_margin: float,
+) -> Any:
+    try:
+        from speaker.wakeword_id import WakewordSpeakerIdentifier, resolve_speaker_id_mode
+
+        if resolve_speaker_id_mode(mode) is False:
+            return None
+        identifier = WakewordSpeakerIdentifier(
+            mode=mode,
+            model_id=speaker_model,
+            models_dir=speaker_models_dir,
+            profiles_path=speaker_profiles_path,
+            threshold=speaker_threshold,
+            min_margin=speaker_min_margin,
+        )
+        identifier.initialize()
+        return identifier
+    except Exception as exc:
+        print(f"Warning: unable to initialize wakeword speaker ID: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
 def run_wakeword_worker(
     model_spec: Optional[str] = None,
     models_dir: Path = DEFAULT_MODELS_DIR,
@@ -119,17 +150,35 @@ def run_wakeword_worker(
     audio_archive: str | bool = "auto",
     archive_dir: Path = DEFAULT_ARCHIVE_DIR,
     archive_pre_roll_seconds: float = DEFAULT_PRE_ROLL_SECONDS,
+    speaker_id_mode: str | bool = "auto",
+    speaker_model: str = "wespeaker-resnet34-lm",
+    speaker_models_dir: Optional[Path] = None,
+    speaker_profiles_path: Optional[Path] = None,
+    speaker_threshold: float = 0.55,
+    speaker_min_margin: float = 0.03,
 ) -> int:
     """Stream microphone frames through openWakeWord and emit JSON activation lines on stdout."""
     active_spec = model_spec or resolve_worker_default_model(models_dir)
     archive_enabled = resolve_audio_archive_enabled(audio_archive)
+    repo_root = Path(__file__).resolve().parents[2]
+    spk_dir = speaker_models_dir or (repo_root / "models" / "speaker")
+    spk_profiles = speaker_profiles_path or (spk_dir / "profiles.json")
+    speaker_identifier = _create_speaker_identifier(
+        speaker_id_mode,
+        speaker_model,
+        spk_dir,
+        spk_profiles,
+        speaker_threshold,
+        speaker_min_margin,
+    )
+    need_ring_buffer = archive_enabled or (speaker_identifier is not None)
     ring_buffer = (
         AudioRingBuffer(
             sample_rate=SAMPLE_RATE,
             chunk_samples=CHUNK_SAMPLES,
             pre_roll_seconds=archive_pre_roll_seconds,
         )
-        if archive_enabled
+        if need_ring_buffer
         else None
     )
     stop_event = threading.Event()
@@ -170,6 +219,9 @@ def run_wakeword_worker(
                         model.reset()
                         if ring_buffer is not None:
                             ring_buffer.clear()
+                    elif command_name == "reload_speakers":
+                        if speaker_identifier is not None:
+                            speaker_identifier.reload(force=True)
                     elif command_name == "load_model":
                         new_model = str(cmd.get("model") or "").strip()
                         if new_model:
@@ -214,12 +266,20 @@ def run_wakeword_worker(
                     score = float(raw_score)
                     if score >= threshold:
                         phrase = paths.display_name if label == model_key else _format_model_name(label)
+                        pre_roll_pcm = ring_buffer.snapshot() if ring_buffer is not None else np.empty(0, dtype=np.int16)
+                        speaker_match = (
+                            speaker_identifier.identify_pcm16(pre_roll_pcm)
+                            if speaker_identifier is not None and pre_roll_pcm.size > 0
+                            else None
+                        )
+                        speaker_payload = speaker_match.to_event_fields() if speaker_match is not None else None
+
                         wav_archive_path: Optional[str] = None
                         meta_archive_path: Optional[str] = None
-                        if ring_buffer is not None:
+                        if archive_enabled and ring_buffer is not None:
                             try:
                                 archived = archive_wakeword_match(
-                                    ring_buffer.snapshot(),
+                                    pre_roll_pcm,
                                     archive_dir=archive_dir,
                                     model_id=active_spec,
                                     phrase=phrase,
@@ -231,6 +291,17 @@ def run_wakeword_worker(
                                     source="wakeword_worker",
                                     sample_rate=SAMPLE_RATE,
                                     channels=CHANNELS,
+                                    speaker_id=speaker_match.speaker_id if speaker_match is not None else None,
+                                    extra=(
+                                        {
+                                            "speaker_name": speaker_match.speaker_name,
+                                            "speaker_confidence": round(speaker_match.confidence, 4),
+                                            "speaker_margin": round(speaker_match.margin, 4),
+                                            "speaker_verified": speaker_match.verified,
+                                        }
+                                        if speaker_match is not None
+                                        else None
+                                    ),
                                 )
                                 wav_archive_path = str(archived.wav_path)
                                 meta_archive_path = str(archived.metadata_path)
@@ -240,6 +311,8 @@ def run_wakeword_worker(
                                     file=sys.stderr,
                                     flush=True,
                                 )
+
+                        if ring_buffer is not None:
                             ring_buffer.clear()
 
                         emit_event(
@@ -251,6 +324,7 @@ def run_wakeword_worker(
                                 room=room,
                                 audio_archive_path=wav_archive_path,
                                 meta_archive_path=meta_archive_path,
+                                speaker=speaker_payload,
                             )
                         )
                         model.reset()

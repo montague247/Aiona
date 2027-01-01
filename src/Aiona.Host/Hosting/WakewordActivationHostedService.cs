@@ -40,15 +40,27 @@ internal sealed class WakewordActivationHostedService : BackgroundService
         }
 
         _log.Information(
-            "Starting wakeword activation listener (model={Model}, threshold={Threshold:F2}, audioArchiveActive={ArchiveActive})",
+            "Starting wakeword activation listener (model={Model}, threshold={Threshold:F2}, speakerId={SpeakerId}, audioArchiveActive={ArchiveActive})",
             _options.WakewordModel,
             _options.WakewordThreshold,
+            _options.IdentifySpeakerOnWakeword,
             _archiveStore.IsActive);
 
         await foreach (var detection in _wakeword.StreamActivationsAsync(stoppingToken))
         {
             try
             {
+                if (detection.Speaker is not null)
+                {
+                    _log.Information(
+                        "Wakeword speaker identified: {SpeakerName} ({SpeakerId}, trust={TrustLevel}, score={Score:F3}, margin={Margin:F3})",
+                        detection.Speaker.DisplayName,
+                        detection.Speaker.SpeakerId,
+                        detection.Speaker.TrustLevel,
+                        detection.Speaker.Confidence,
+                        detection.Speaker.Margin);
+                }
+
                 if (!string.IsNullOrWhiteSpace(detection.AudioArchivePath))
                 {
                     _log.Information("Archived wakeword audio match: {AudioPath}", detection.AudioArchivePath);
@@ -59,6 +71,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                         detection,
                         _options,
                         source: "wakeword_worker",
+                        speakerId: detection.Speaker?.SpeakerId,
                         cancellationToken: stoppingToken);
                 }
 
@@ -68,6 +81,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                     detection.Score,
                     detection.NodeId,
                     detection.Room,
+                    speaker: detection.Speaker,
                     cancellationToken: stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

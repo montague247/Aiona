@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Aiona.Core.Domain;
 using Aiona.Workers.Contracts;
 using Aiona.Workers.Json;
 
@@ -50,6 +51,20 @@ public static class WakewordWorkerProtocolParser
         var room = string.IsNullOrWhiteSpace(message.Room) ? fallbackRoom : message.Room;
         var detectedAt = message.DetectedAtUtc ?? DateTimeOffset.UtcNow;
 
+        SpeakerIdentity? speaker = null;
+        if (!string.IsNullOrWhiteSpace(message.SpeakerId))
+        {
+            var isVerified = message.SpeakerVerified ?? false;
+            var displayName = string.IsNullOrWhiteSpace(message.SpeakerName) ? message.SpeakerId : message.SpeakerName;
+            speaker = new SpeakerIdentity(
+                SpeakerId: message.SpeakerId,
+                DisplayName: displayName,
+                Confidence: message.SpeakerConfidence ?? 0.0,
+                Margin: message.SpeakerMargin ?? 0.0,
+                TrustLevel: isVerified ? SpeakerTrustLevel.Verified : SpeakerTrustLevel.Guest,
+                IdentifiedAtUtc: detectedAt);
+        }
+
         detection = new WakewordDetectionEvent(
             modelId,
             phrase,
@@ -58,7 +73,8 @@ public static class WakewordWorkerProtocolParser
             room,
             detectedAt,
             message.AudioArchivePath,
-            message.MetadataArchivePath);
+            message.MetadataArchivePath,
+            speaker);
         return true;
     }
 }

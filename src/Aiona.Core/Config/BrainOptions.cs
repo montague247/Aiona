@@ -24,4 +24,8 @@ public sealed record BrainOptions(
     double WakewordDebounceSeconds = 2.0,
     string NodeId = "local",
     string Room = "default",
-    [property: JsonPropertyName("audio_archive")] AudioArchiveOptions? AudioArchive = null);
+    [property: JsonPropertyName("audio_archive")] AudioArchiveOptions? AudioArchive = null,
+    [property: JsonPropertyName("speaker_model")] string SpeakerModel = "wespeaker-resnet34-lm",
+    [property: JsonPropertyName("speaker_threshold")] double SpeakerThreshold = 0.55,
+    [property: JsonPropertyName("speaker_min_margin")] double SpeakerMinMargin = 0.03,
+    [property: JsonPropertyName("identify_speaker_on_wakeword")] bool IdentifySpeakerOnWakeword = true);
