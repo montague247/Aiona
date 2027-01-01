@@ -80,3 +80,15 @@ Raw API payloads sound terrible when read by TTS. Every tool defines:
 - `ExecutionSummary`: compact JSON passed back to the LLM.
 - `TtsFormattingHint`: tells the LLM to convert tables, ISO timestamps, temperatures, URLs, and code hashes into natural spoken phrases matching the active language (`de`/`en`) — e.g., *"Tomorrow in Frankfurt it will be 8 degrees and cloudy"* rather than reading raw JSON keys.
 - **Latency Feedback**: If a tool runs longer than `650 ms`, `Aiona.Brain` emits a subtle non-intrusive `"thinking"` chime / earcon or brief spoken acknowledgement so silence never feels like a hang.
+
+---
+
+## 5. Implementation Status (~65%)
+
+| Component | Status | Notes |
+|---|---|---|
+| `IToolRegistry` & `AionaToolRegistry` | **Implemented (90%)** | NativeAOT-safe registration, 2-stage utterance relevance filtering, execution & audit logging |
+| `SpeakerToolPolicyEvaluator` | **Implemented (90%)** | Tier 0–3 authorization checks (`Guest` restrictions + bound Tier-2 confirmation nonces) |
+| Built-in Tools (`SystemDiagnosticsTool`, `ForgetRecentMemoriesTool`, `ScheduleReminderTool`) | **Implemented (100% for initial set)** | Registered in `Aiona.Host` (`/api/tools`) and verified in `Aiona.Tests` |
+| `AionaBrainEngine` In-Turn Tool Loop & Spoken Tier-2 Confirmation Flow | **Planned (15%)** | Relevant tool names are passed in the prompt; parsing `ChatToolCall` responses and looping tool results back into LLM remains |
+| Live MCP Client Host (`McpServerDefinition`, `McpToolMetadata`) | **Planned (10%)** | Metadata contracts defined; `stdio`/`SSE`/HTTP MCP SDK transport remaining |

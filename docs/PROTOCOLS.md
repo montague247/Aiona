@@ -110,3 +110,15 @@ Every voice interaction receives a correlation ID (`TraceId` / `TurnId`):
 - **Traces**: Measure exact stage latencies per turn (`VAD End -> STT -> Memory Recall -> LLM First Token -> TTS First Audio -> Playback Done`).
 - **Structured Logs**: Unify Brain & Python worker events into the collapsible UI Debug Log (`source`: `brain`, `memory`, `tool`, `llm`, `wakeword`, `speaker`, `stt`, `tts`, `system`).
 - **Metrics**: Track wake-word false triggers, speaker match margins, LLM tokens/sec, tool error rates, and memory hit rates.
+
+---
+
+## 6. Implementation Status (~50%)
+
+| Area | Status | Notes |
+|---|---|---|
+| `WakewordWorker` (`services/wakeword/worker.py` + `PythonWakewordWorker` + `InMemoryWakewordWorker`) | **Implemented (85%)** | Headless stdin/stdout JSON-Lines worker supervision with exponential backoff, model reload, reset, and `POST /api/wakeword` |
+| Matching-Only Audio Archive (`audio_archive.py` + `WakewordAudioArchiveStore`) | **Implemented (90%)** | Configurable via `AudioArchiveOptions` (`DEV=true`, otherwise `false`); WAV + JSON capture & `/api/audio-archive*` APIs live |
+| `CrossPlatformWorkerSupervisor` & Endpoint Discovery | **Implemented (60%)** | Cross-platform UDS/Named Pipe descriptors + live thread-safe `ReportStatus(...)` exposed on `/api/workers` |
+| `SpeakerWorker`, `SttWorker`, & `TtsWorker` Brain IPC Streaming | **Partial / Stubbed (15%)** | Standalone Python modules exist; `.NET` currently stubs `InMemoryTtsWorker` while UDS/gRPC audio streaming for Speaker/STT/TTS is next |
+| `OpenTelemetry` OTLP Exporter & Hot-Reload `IOptionsMonitor<BrainOptions>` | **Planned (10%)** | Serilog structured logging and `BrainOptions` AOT JSON loading are live; OTLP traces/metrics and hot-reload remaining |

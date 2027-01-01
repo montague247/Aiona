@@ -127,3 +127,14 @@ Core interfaces in `Aiona.Memory`:
 
 **Default Storage Engine**: Local **SQLite** (WAL mode) + `FTS5` + `sqlite-vec` (or in-memory SIMD `TensorPrimitives.CosineSimilarity` over encrypted BLOB vectors in `.NET 10` — extremely fast up to ~250k records with zero external containers!).
 **Optional Scale-Out Adapter**: Clean provider swap to **Qdrant / PostgreSQL (`pgvector`) / Elasticsearch** (mirroring `Charon.Elastic`) and envelope encryption via `Charon.Core` cryptographic helpers.
+
+---
+
+## 6. Implementation Status (~80%)
+
+| Component | Status | Notes |
+|---|---|---|
+| `SensoryBuffer` (`InMemorySensoryBuffer`) & `WorkingMemoryStore` (`InMemoryWorkingMemoryStore`) | **Implemented (100%)** | Bounded sensory ring buffer & session turn/scratchpad store |
+| `SqliteEpisodicMemoryStore`, `SqliteSemanticMemoryStore`, `SqliteProceduralMemoryStore`, `SqliteProspectiveMemoryStore` | **Implemented (90%)** | SQLite schema, `FTS5` search, vector cosine scoring, speaker visibility filters, temporal contradiction superseding, tested in `Aiona.Tests` |
+| `HybridMemoryRetriever` & `SessionMemoryConsolidator` | **Implemented (85%)** | Parallel 4-store recall & standby session archiving (skips `Guest`); manual vector generation / `bge-m3` auto-embedding call from Brain remaining |
+| Background Sleep-Cycle Compaction, LLM Triple Extraction, Local RAG (`DocumentChunk`), & DB Encryption | **Planned (10%)** | Interfaces/types prepared; background `IHostedService` compaction and `Charon.Core` encryption remaining |
