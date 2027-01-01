@@ -116,18 +116,18 @@
 
   function getCoronaPalette(mode, phase, speaking) {
     if (speaking || phase === 'speaking') {
-      return { inner: '#8ff5e3', mid: '#54c7bc', outer: '#67d9a6' };
+      return { inner: '#8ff5e3', mid: '#54c7bc', outer: '#67d9a6', gold: '#ebb35e' };
     }
     if (phase === 'thinking') {
-      return { inner: '#b8ccff', mid: '#88a7f2', outer: '#54c7bc' };
+      return { inner: '#b8ccff', mid: '#88a7f2', outer: '#54c7bc', gold: '#ebb35e' };
     }
     if (mode === 'registering') {
-      return { inner: '#f3d08f', mid: '#88a7f2', outer: '#54c7bc' };
+      return { inner: '#f3d08f', mid: '#88a7f2', outer: '#54c7bc', gold: '#fae3a8' };
     }
     if (mode === 'standby') {
-      return { inner: '#f6cf8a', mid: '#ebb35e', outer: '#a87c39' };
+      return { inner: '#fae3a8', mid: '#ebb35e', outer: '#a87c39', gold: '#f7da9c' };
     }
-    return { inner: '#82ece0', mid: '#54c7bc', outer: '#67d9a6' };
+    return { inner: '#82ece0', mid: '#54c7bc', outer: '#67d9a6', gold: '#ebb35e' };
   }
 
   function startCoronaAnimation() {
@@ -162,11 +162,12 @@
       const lvl = coronaState.level;
       const ambientPulse = 0.5 + 0.5 * Math.sin(t * (coronaState.speaking ? 4.2 : 1.7));
 
-      // Outer atmospheric corona halo
+      // Outer atmospheric corona halo (teal core blended with warm gold ring)
       const haloRadius = coreRadius * (2.05 + lvl * 0.95 + ambientPulse * 0.08);
       const haloGrad = ctx.createRadialGradient(cx, cy, coreRadius * 0.7, cx, cy, haloRadius);
       haloGrad.addColorStop(0, `${palette.mid}55`);
-      haloGrad.addColorStop(0.55, `${palette.outer}22`);
+      haloGrad.addColorStop(0.45, `${palette.gold}28`);
+      haloGrad.addColorStop(0.74, `${palette.outer}1c`);
       haloGrad.addColorStop(1, 'rgba(13, 22, 28, 0)');
       ctx.fillStyle = haloGrad;
       ctx.beginPath();
@@ -197,7 +198,7 @@
         };
       };
 
-      const drawCoronaLayer = (layerScale, phaseShift, fillAlpha, strokeAlpha) => {
+      const drawCoronaLayer = (layerScale, phaseShift, fillAlpha, strokeAlpha, rimColor) => {
         const pts = [];
         for (let i = 0; i < pointCount; i++) {
           pts.push(computePoint(i, layerScale, phaseShift));
@@ -217,19 +218,19 @@
         ctx.closePath();
 
         const layerGrad = ctx.createRadialGradient(cx, cy, coreRadius * 0.85, cx, cy, coreRadius + 46);
-        layerGrad.addColorStop(0, `${palette.inner}${fillAlpha}`);
+        layerGrad.addColorStop(0, `${rimColor}${fillAlpha}`);
         layerGrad.addColorStop(0.65, `${palette.mid}${fillAlpha}`);
         layerGrad.addColorStop(1, 'rgba(13, 22, 28, 0)');
         ctx.fillStyle = layerGrad;
         ctx.fill();
 
-        ctx.strokeStyle = `${palette.inner}${strokeAlpha}`;
+        ctx.strokeStyle = `${rimColor}${strokeAlpha}`;
         ctx.lineWidth = 1.4;
         ctx.stroke();
       };
 
-      drawCoronaLayer(1.18, 0.0, '24', '66');
-      drawCoronaLayer(0.86, 1.4, '38', 'aa');
+      drawCoronaLayer(1.18, 0.0, '24', '88', palette.gold);
+      drawCoronaLayer(0.86, 1.4, '38', 'aa', palette.inner);
 
       // Solar rays during active output speech
       if (lvl > 0.03) {
@@ -237,7 +238,8 @@
         for (let i = 0; i < pointCount; i += 2) {
           const pt = computePoint(i, 1.15, 0.4);
           const rayLen = 4 + pt.energy * (14 + lvl * 12);
-          ctx.strokeStyle = `${palette.inner}${Math.min(180, Math.round(45 + pt.energy * 140)).toString(16).padStart(2, '0')}`;
+          const rayHex = (i / 2) % 3 === 0 ? palette.gold : palette.inner;
+          ctx.strokeStyle = `${rayHex}${Math.min(190, Math.round(52 + pt.energy * 140)).toString(16).padStart(2, '0')}`;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(pt.theta) * (coreRadius + 3), cy + Math.sin(pt.theta) * (coreRadius + 3));
@@ -246,10 +248,10 @@
         }
       }
 
-      // Inner luminous orb core
+      // Inner luminous orb core with subtle golden resonance ring
       const coreGrad = ctx.createRadialGradient(cx - coreRadius * 0.25, cy - coreRadius * 0.25, 4, cx, cy, coreRadius);
-      coreGrad.addColorStop(0, '#294857');
-      coreGrad.addColorStop(0.7, '#12212a');
+      coreGrad.addColorStop(0, '#364b52');
+      coreGrad.addColorStop(0.65, '#12212a');
       coreGrad.addColorStop(1, '#0b141a');
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
@@ -259,6 +261,17 @@
       ctx.strokeStyle = palette.inner;
       ctx.lineWidth = 2.0 + lvl * 1.4;
       ctx.stroke();
+
+      ctx.strokeStyle = `${palette.gold}99`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreRadius * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `${palette.gold}cc`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreRadius * 0.16, 0, Math.PI * 2);
+      ctx.fill();
 
       ctx.restore();
       requestAnimationFrame(drawFrame);

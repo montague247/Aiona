@@ -210,16 +210,16 @@ QProgressBar::chunk {
 """
 
 
-def _corona_palette(mode: str, phase: str, speaking: bool) -> tuple[str, str, str]:
+def _corona_palette(mode: str, phase: str, speaking: bool) -> tuple[str, str, str, str]:
     if speaking or phase == "speaking":
-        return "#8ff5e3", "#54c7bc", "#67d9a6"
+        return "#8ff5e3", "#54c7bc", "#67d9a6", "#ebb35e"
     if phase == "thinking":
-        return "#b8ccff", "#88a7f2", "#54c7bc"
+        return "#b8ccff", "#88a7f2", "#54c7bc", "#ebb35e"
     if mode == "registering":
-        return "#f3d08f", "#88a7f2", "#54c7bc"
+        return "#f3d08f", "#88a7f2", "#54c7bc", "#fae3a8"
     if mode == "standby":
-        return "#f6cf8a", "#ebb35e", "#a87c39"
-    return "#82ece0", "#54c7bc", "#67d9a6"
+        return "#fae3a8", "#ebb35e", "#a87c39", "#f7da9c"
+    return "#82ece0", "#54c7bc", "#67d9a6", "#ebb35e"
 
 
 class CoronaVisualizerWidget(QtWidgets.QWidget):
@@ -277,23 +277,27 @@ class CoronaVisualizerWidget(QtWidgets.QWidget):
         t = time.monotonic() - self._started
         lvl = self._level
 
-        inner_hex, mid_hex, outer_hex = _corona_palette(self._mode, self._phase, self._speaking)
+        inner_hex, mid_hex, outer_hex, gold_hex = _corona_palette(self._mode, self._phase, self._speaking)
         inner_col = QtGui.QColor(inner_hex)
         mid_col = QtGui.QColor(mid_hex)
         outer_col = QtGui.QColor(outer_hex)
+        gold_col = QtGui.QColor(gold_hex)
 
         ambient = 0.5 + 0.5 * math.sin(t * (4.2 if self._speaking else 1.7))
 
-        # Outer halo
+        # Outer halo with subtle warm gold blend
         halo_r = core_r * (2.05 + lvl * 0.95 + ambient * 0.08)
         halo_grad = QtGui.QRadialGradient(cx, cy, halo_r)
         halo_mid = QtGui.QColor(mid_col)
         halo_mid.setAlpha(85)
+        halo_gold = QtGui.QColor(gold_col)
+        halo_gold.setAlpha(40)
         halo_outer = QtGui.QColor(outer_col)
-        halo_outer.setAlpha(32)
+        halo_outer.setAlpha(28)
         halo_end = QtGui.QColor(13, 22, 28, 0)
         halo_grad.setColorAt(0.0, halo_mid)
-        halo_grad.setColorAt(0.55, halo_outer)
+        halo_grad.setColorAt(0.45, halo_gold)
+        halo_grad.setColorAt(0.74, halo_outer)
         halo_grad.setColorAt(1.0, halo_end)
         painter.setBrush(halo_grad)
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
@@ -321,7 +325,13 @@ class CoronaVisualizerWidget(QtWidgets.QWidget):
                 radius,
             )
 
-        def _draw_layer(layer_scale: float, phase_shift: float, fill_alpha: int, stroke_alpha: int) -> None:
+        def _draw_layer(
+            layer_scale: float,
+            phase_shift: float,
+            fill_alpha: int,
+            stroke_alpha: int,
+            rim_col: QtGui.QColor,
+        ) -> None:
             pts = [_compute_point(i, layer_scale, phase_shift) for i in range(point_count)]
             path = QtGui.QPainterPath()
             prev_x, prev_y = pts[-1][0], pts[-1][1]
@@ -334,29 +344,29 @@ class CoronaVisualizerWidget(QtWidgets.QWidget):
             path.closeSubpath()
 
             layer_grad = QtGui.QRadialGradient(cx, cy, core_r + 46.0)
-            c0 = QtGui.QColor(inner_col)
+            c0 = QtGui.QColor(rim_col)
             c0.setAlpha(fill_alpha)
             c1 = QtGui.QColor(mid_col)
             c1.setAlpha(fill_alpha)
             layer_grad.setColorAt(0.0, c0)
             layer_grad.setColorAt(0.65, c1)
             layer_grad.setColorAt(1.0, QtGui.QColor(13, 22, 28, 0))
-            stroke_col = QtGui.QColor(inner_col)
+            stroke_col = QtGui.QColor(rim_col)
             stroke_col.setAlpha(stroke_alpha)
 
             painter.setBrush(layer_grad)
             painter.setPen(QtGui.QPen(stroke_col, 1.4))
             painter.drawPath(path)
 
-        _draw_layer(1.18, 0.0, 36, 102)
-        _draw_layer(0.86, 1.4, 56, 170)
+        _draw_layer(1.18, 0.0, 36, 136, gold_col)
+        _draw_layer(0.86, 1.4, 56, 170, inner_col)
 
         if lvl > 0.03:
             for i in range(0, point_count, 2):
                 _, _, theta, energy, radius = _compute_point(i, 1.15, 0.4)
                 ray_len = 4.0 + energy * (14.0 + lvl * 12.0)
-                ray_col = QtGui.QColor(inner_col)
-                ray_col.setAlpha(min(185, int(45 + energy * 140)))
+                ray_col = QtGui.QColor(gold_col if (i // 2) % 3 == 0 else inner_col)
+                ray_col.setAlpha(min(190, int(52 + energy * 140)))
                 pen = QtGui.QPen(ray_col, 1.25, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap)
                 painter.setPen(pen)
                 x0 = cx + math.cos(theta) * (core_r + 3.0)
@@ -366,12 +376,24 @@ class CoronaVisualizerWidget(QtWidgets.QWidget):
                 painter.drawLine(QtCore.QPointF(x0, y0), QtCore.QPointF(x1, y1))
 
         core_grad = QtGui.QRadialGradient(cx - core_r * 0.25, cy - core_r * 0.25, core_r)
-        core_grad.setColorAt(0.0, QtGui.QColor("#294857"))
-        core_grad.setColorAt(0.7, QtGui.QColor("#12212a"))
+        core_grad.setColorAt(0.0, QtGui.QColor("#364b52"))
+        core_grad.setColorAt(0.65, QtGui.QColor("#12212a"))
         core_grad.setColorAt(1.0, QtGui.QColor("#0b141a"))
         painter.setBrush(core_grad)
         painter.setPen(QtGui.QPen(inner_col, 2.0 + lvl * 1.4))
         painter.drawEllipse(QtCore.QPointF(cx, cy), core_r, core_r)
+
+        ring_col = QtGui.QColor(gold_col)
+        ring_col.setAlpha(153)
+        painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        painter.setPen(QtGui.QPen(ring_col, 1.5))
+        painter.drawEllipse(QtCore.QPointF(cx, cy), core_r * 0.56, core_r * 0.56)
+
+        center_col = QtGui.QColor(gold_col)
+        center_col.setAlpha(204)
+        painter.setBrush(center_col)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.drawEllipse(QtCore.QPointF(cx, cy), core_r * 0.16, core_r * 0.16)
 
 
 class _StateBridge(QtCore.QObject):
