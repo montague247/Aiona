@@ -1,0 +1,19 @@
+namespace Aiona.Core.Config;
+
+/// <summary>Root runtime configuration for Aiona.Brain and Aiona.Host.</summary>
+public sealed record BrainOptions(
+    double InactivityTimeoutSeconds = 60.0,
+    bool StartInStandby = true,
+    string PrimaryOllamaModel = "gpt-oss:20b",
+    string FastRouterModel = "qwen3:4b",
+    string EmbeddingModel = "bge-m3",
+    string OllamaBaseUrl = "http://127.0.0.1:11434",
+    string WakewordModel = "aiona",
+    string SttModel = "whisper-base",
+    string TtsVoice = "chatterbox-v3:de",
+    string SqliteMemoryPath = "data/aiona_memory.db",
+    int EpisodicRecallLimit = 6,
+    int SemanticRecallLimit = 8,
+    int HistoryTurns = 10,
+    int MaxToolsPerTurn = 10,
+    bool AllowCloudFallback = false);

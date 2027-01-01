@@ -1,13 +1,10 @@
-﻿using System.Runtime.CompilerServices;
-using Aiona.Brain.Orchestration;
+﻿using Aiona.Brain.Orchestration;
 using Aiona.Core.Config;
 using Aiona.Core.Domain;
 using Aiona.Core.Json;
 using Aiona.Core.Logging;
 using Aiona.Core.Platform;
-using Aiona.Llm.Abstractions;
 using Aiona.Llm.Routing;
-using Aiona.Memory.Abstractions;
 using Aiona.Memory.Services;
 using Aiona.Memory.Sqlite;
 using Aiona.Memory.Stores;
@@ -151,26 +148,5 @@ public static class Program
 
         var baseCandidate = Path.Combine(AppContext.BaseDirectory, relPath);
         return File.Exists(baseCandidate) ? baseCandidate : null;
-    }
-
-    private sealed class OfflineEchoChatClient : IAionaChatClient
-    {
-        public Task<bool> IsReachableAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
-
-        public Task<LlmCompletionResponse> CompleteAsync(LlmCompletionRequest request, CancellationToken cancellationToken = default)
-        {
-            var last = request.Messages.LastOrDefault()?.Content ?? string.Empty;
-            var msg = $"Offline Brain Demo aktiv: Verstanden '{last}'.";
-            return Task.FromResult(new LlmCompletionResponse(request.ModelId, msg, msg, string.Empty, [], 5));
-        }
-
-        public async IAsyncEnumerable<LlmStreamChunk> StreamAsync(
-            LlmCompletionRequest request,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var resp = await CompleteAsync(request, cancellationToken);
-            yield return new LlmStreamChunk(resp.SpeakableText, false);
-            yield return new LlmStreamChunk(string.Empty, true, resp);
-        }
     }
 }

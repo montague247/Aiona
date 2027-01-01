@@ -1,0 +1,24 @@
+using System.Text.Json.Serialization;
+using Aiona.Core.Config;
+using Aiona.Core.Domain;
+using Aiona.Memory.Abstractions;
+using Aiona.Tools.Abstractions;
+using Aiona.Workers.Contracts;
+
+namespace Aiona.Host;
+
+[JsonSourceGenerationOptions(
+    PropertyNameCaseInsensitive = true,
+    UseStringEnumConverter = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ModeRequest))]
+[JsonSerializable(typeof(ChatRequest))]
+[JsonSerializable(typeof(MemoryRecallHttpRequest))]
+[JsonSerializable(typeof(HostHealthDto))]
+[JsonSerializable(typeof(BrainStateSnapshot))]
+[JsonSerializable(typeof(TurnResponse))]
+[JsonSerializable(typeof(AiRegistryDocument))]
+[JsonSerializable(typeof(MemoryRecallResult))]
+[JsonSerializable(typeof(IReadOnlyList<ToolDescriptor>))]
+[JsonSerializable(typeof(IReadOnlyList<WorkerHealthStatus>))]
+internal sealed partial class AionaHostJsonContext : JsonSerializerContext;

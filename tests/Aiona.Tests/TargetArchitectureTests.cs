@@ -4,7 +4,6 @@ using Aiona.Core.Config;
 using Aiona.Core.Domain;
 using Aiona.Core.Json;
 using Aiona.Core.Platform;
-using Aiona.Llm.Abstractions;
 using Aiona.Llm.Clients;
 using Aiona.Llm.Pipeline;
 using Aiona.Llm.Routing;
@@ -16,7 +15,6 @@ using Aiona.Tools.Abstractions;
 using Aiona.Tools.Builtins;
 using Aiona.Tools.Policy;
 using Aiona.Tools.Registry;
-using Aiona.Workers.Contracts;
 using Aiona.Workers.Runtime;
 
 namespace Aiona.Tests;
@@ -117,14 +115,12 @@ public sealed class TargetArchitectureTests
                 "Kitchen timer usually set to ten minutes", ["timer"], 0.6, 0, null,
                 [0.1f, 0.9f, 0.0f]));
 
-            // Guest must only see Household memories, never Dirk's Private episodes.
             var guestHits = await ep.SearchAsync("Chatterbox", guest, limit: 5, queryEmbedding: [0.8f, 0.2f, 0.0f]);
             Assert.DoesNotContain(guestHits, r => r.EpisodeId == "ep_priv");
 
             var dirkHits = await ep.SearchAsync("Chatterbox", dirk, limit: 5, queryEmbedding: [0.8f, 0.2f, 0.0f]);
             Assert.Equal("ep_priv", dirkHits[0].EpisodeId);
 
-            // Semantic contradiction resolution
             var t0 = DateTimeOffset.UtcNow.AddMinutes(-5);
             await sem.AssertFactAsync(new SemanticTriple("t1", "dirk", "default_model", "llama3.2", "dirk", MemoryVisibility.Private, 0.9, null, t0, null));
             await sem.AssertFactAsync(new SemanticTriple("t2", "dirk", "default_model", "gpt-oss:20b", "dirk", MemoryVisibility.Private, 0.95, null, DateTimeOffset.UtcNow, null));
@@ -132,7 +128,6 @@ public sealed class TargetArchitectureTests
             Assert.Single(facts);
             Assert.Equal("gpt-oss:20b", facts[0].ObjectValue);
 
-            // Procedural & Prospective
             await proc.UpsertSkillAsync(new ProceduralSkill("sk1", "morning briefing", "dirk", MemoryVisibility.Private, "Read calendar and weather", ["weather", "calendar"], 3, DateTimeOffset.UtcNow));
             var skills = await proc.MatchSkillsAsync("Give me my morning briefing please", "dirk");
             Assert.Single(skills);
@@ -214,13 +209,11 @@ public sealed class TargetArchitectureTests
 
             Assert.Equal(BrainMode.Standby, brain.GetSnapshot().Mode);
 
-            // Standalone wakeword only enters ActiveListening without querying LLM.
             var wakeOnly = await brain.HandleWakewordAsync("aiona", "aiona", 0.91, trailingUtterance: "Hey Aiona!");
             Assert.Null(wakeOnly);
             Assert.Equal(BrainMode.ActiveListening, brain.GetSnapshot().Mode);
             Assert.Equal(0, llm.CallCount);
 
-            // Wakeword + German utterance strips wake phrase and keeps German language lock.
             var dirk = new SpeakerIdentity("dirk", "Dirk", 0.85, 0.1, SpeakerTrustLevel.Verified, DateTimeOffset.UtcNow);
             var resp = await brain.HandleWakewordAsync("aiona", "aiona", 0.95, trailingUtterance: "Hey Aiona, wie wird das Wetter morgen?", speaker: dirk);
             Assert.NotNull(resp);
@@ -228,14 +221,12 @@ public sealed class TargetArchitectureTests
             Assert.Equal(1, llm.CallCount);
             Assert.DoesNotContain("Aiona", llm.LastUserMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
-            // Inactivity timeout triggers Standby and consolidates verified session into Episodic Memory.
             var timedOut = await brain.CheckInactivityTimeoutAsync(DateTimeOffset.UtcNow.AddSeconds(65));
             Assert.True(timedOut);
             Assert.Equal(BrainMode.Standby, brain.GetSnapshot().Mode);
             var archived = await ep.SearchAsync("Wetter", dirk, limit: 5);
             Assert.NotEmpty(archived);
 
-            // Sentence chunking & thinking cleanup
             var (speakable, thinking) = OllamaChatClient.SplitThinking("<think>hidden reasoning</think>Hallo **Welt**!", stripThinking: true);
             Assert.Equal("hidden reasoning", thinking);
             Assert.Equal("Hallo Welt !", speakable);
@@ -278,30 +269,5 @@ public sealed class TargetArchitectureTests
         await ep.SaveAsync(new EpisodicRecord("ep_mem1", "dirk", MemoryVisibility.Private, DateTimeOffset.UtcNow, "de", "desk", "Test memory persistence", ["test"], 0.8, 0, null));
         var hits = await ep.SearchAsync("persistence", speaker);
         Assert.Single(hits);
-    }
-
-    private sealed class FakeStreamingLlm : IAionaChatClient
-    {
-        public int CallCount { get; private set; }
-        public string? LastUserMessage { get; private set; }
-
-        public Task<bool> IsReachableAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
-
-        public Task<LlmCompletionResponse> CompleteAsync(LlmCompletionRequest request, CancellationToken cancellationToken = default)
-        {
-            CallCount++;
-            LastUserMessage = request.Messages.LastOrDefault()?.Content;
-            return Task.FromResult(new LlmCompletionResponse(request.ModelId, "Es wird sonnig.", "Es wird sonnig.", "", [], 10));
-        }
-
-        public async IAsyncEnumerable<LlmStreamChunk> StreamAsync(
-            LlmCompletionRequest request,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var r = await CompleteAsync(request, cancellationToken);
-            yield return new LlmStreamChunk("Es wird ", false);
-            yield return new LlmStreamChunk("sonnig.", false);
-            yield return new LlmStreamChunk("", true, r);
-        }
     }
 }

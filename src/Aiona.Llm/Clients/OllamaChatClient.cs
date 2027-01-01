@@ -3,44 +3,11 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Aiona.Llm.Abstractions;
 using Serilog;
 
 namespace Aiona.Llm.Clients;
-
-internal sealed record OllamaChatMessagePayload(
-    [property: JsonPropertyName("role")] string Role,
-    [property: JsonPropertyName("content")] string Content);
-
-internal sealed record OllamaOptionsPayload(
-    [property: JsonPropertyName("temperature")] double Temperature);
-
-internal sealed record OllamaChatRequestPayload(
-    [property: JsonPropertyName("model")] string Model,
-    [property: JsonPropertyName("messages")] IReadOnlyList<OllamaChatMessagePayload> Messages,
-    [property: JsonPropertyName("stream")] bool Stream,
-    [property: JsonPropertyName("options")] OllamaOptionsPayload Options);
-
-internal sealed record OllamaChatStreamLine(
-    [property: JsonPropertyName("model")] string? Model,
-    [property: JsonPropertyName("message")] OllamaChatMessagePayload? Message,
-    [property: JsonPropertyName("done")] bool Done);
-
-internal sealed record OllamaEmbedRequestPayload(
-    [property: JsonPropertyName("model")] string Model,
-    [property: JsonPropertyName("input")] string Input);
-
-internal sealed record OllamaEmbedResponsePayload(
-    [property: JsonPropertyName("embeddings")] float[][]? Embeddings);
-
-[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(OllamaChatRequestPayload))]
-[JsonSerializable(typeof(OllamaChatStreamLine))]
-[JsonSerializable(typeof(OllamaEmbedRequestPayload))]
-[JsonSerializable(typeof(OllamaEmbedResponsePayload))]
-internal sealed partial class OllamaJsonContext : JsonSerializerContext;
 
 /// <summary>NativeAOT-compatible Ollama REST + streaming NDJSON chat &amp; embedding client.</summary>
 public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbeddingClient

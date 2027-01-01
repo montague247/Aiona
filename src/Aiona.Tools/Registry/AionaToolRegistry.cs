@@ -1,26 +1,7 @@
-using System.Text.Json.Serialization;
-using Aiona.Core.Domain;
 using Aiona.Tools.Abstractions;
 using Serilog;
 
 namespace Aiona.Tools.Registry;
-
-public sealed record McpServerDefinition(
-    string ServerId,
-    string Transport,
-    bool Enabled = true);
-
-public sealed record McpToolMetadata(
-    string ServerId,
-    string Name,
-    string Description,
-    string InputSchemaJson,
-    ToolRiskTier RiskTier = ToolRiskTier.Tier1Personal);
-
-[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(McpServerDefinition))]
-[JsonSerializable(typeof(McpToolMetadata))]
-public sealed partial class AionaToolsJsonContext : JsonSerializerContext;
 
 /// <summary>NativeAOT-compatible tool registry supporting two-stage schema selection and MCP server registration.</summary>
 public sealed class AionaToolRegistry : IToolRegistry

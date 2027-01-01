@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Aiona.Brain.Abstractions;
 using Aiona.Brain.Orchestration;
 using Aiona.Core.Config;
@@ -24,48 +23,6 @@ using Charon.Hosting;
 using Serilog;
 
 namespace Aiona.Host;
-
-public sealed record ModeRequest([property: JsonPropertyName("mode")] string Mode);
-public sealed record ChatRequest([property: JsonPropertyName("text")] string Text, [property: JsonPropertyName("language")] string? Language = null);
-public sealed record MemoryRecallHttpRequest([property: JsonPropertyName("query")] string Query);
-public sealed record HostHealthDto(string Status, string Platform, string Architecture, bool IsRaspberryPi, int ToolsCount, int WorkersCount);
-
-[JsonSourceGenerationOptions(
-    PropertyNameCaseInsensitive = true,
-    UseStringEnumConverter = true,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(ModeRequest))]
-[JsonSerializable(typeof(ChatRequest))]
-[JsonSerializable(typeof(MemoryRecallHttpRequest))]
-[JsonSerializable(typeof(HostHealthDto))]
-[JsonSerializable(typeof(BrainStateSnapshot))]
-[JsonSerializable(typeof(TurnResponse))]
-[JsonSerializable(typeof(AiRegistryDocument))]
-[JsonSerializable(typeof(MemoryRecallResult))]
-[JsonSerializable(typeof(IReadOnlyList<ToolDescriptor>))]
-[JsonSerializable(typeof(IReadOnlyList<WorkerHealthStatus>))]
-internal sealed partial class AionaHostJsonContext : JsonSerializerContext;
-
-internal sealed class BrainServiceOptions(string configPath) : IServiceOptions
-{
-    public string ConfigPath => configPath;
-}
-
-internal sealed class BrainInactivityMonitorWorker : WorkerBase
-{
-    private readonly IAionaBrain _brain;
-
-    public BrainInactivityMonitorWorker(IHostApplicationLifetime lifetime, IAionaBrain brain)
-        : base(lifetime)
-    {
-        _brain = brain;
-    }
-
-    protected override async Task OnExecute(CancellationToken cancellationToken)
-    {
-        await _brain.CheckInactivityTimeoutAsync(DateTimeOffset.UtcNow, cancellationToken);
-    }
-}
 
 public static class Program
 {
