@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="Aiona Option 4 Minimal Monolith Banner">
+  <rect width="1280" height="360" rx="20" fill="#0f1419"/>
+  <rect x="2" y="2" width="1276" height="356" rx="18" fill="none" stroke="#26323d" stroke-width="2"/>
+
+  <g transform="translate(110 78) scale(0.4)">
+    <rect width="512" height="512" rx="96" fill="#161d24" stroke="#2c3a47" stroke-width="4"/>
+    <path d="M 152 380 H 198 A 142 142 0 1 1 314 380 H 360" fill="none" stroke="#f5f8fa" stroke-width="32" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M 256 128 L 194 344 M 256 128 L 318 344" fill="none" stroke="#f5f8fa" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="256" y1="208" x2="256" y2="276" stroke="#54c7bc" stroke-width="20" stroke-linecap="round"/>
+    <circle cx="256" cy="320" r="18" fill="#54c7bc"/>
+  </g>
+
+  <g transform="translate(380 185)">
+    <text font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="88" font-weight="700" letter-spacing="10" fill="#f5f8fa">
+      Aiona
+    </text>
+    <text x="4" y="48" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="18" fill="#76919f" letter-spacing="2">
+      AI [1..2]  ·  IO [2..3]  ·  Ω → Α [5..3]
+    </text>
+  </g>
+</svg>

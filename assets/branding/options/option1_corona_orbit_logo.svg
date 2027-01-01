@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Aiona Option 1 Corona Orbit Logo">
+  <defs>
+    <radialGradient id="bg1" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#142833"/>
+      <stop offset="100%" stop-color="#0d161c"/>
+    </radialGradient>
+    <linearGradient id="tealSage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8ff5e3"/>
+      <stop offset="50%" stop-color="#54c7bc"/>
+      <stop offset="100%" stop-color="#67d9a6"/>
+    </linearGradient>
+    <linearGradient id="indigoTeal" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#88a7f2"/>
+      <stop offset="100%" stop-color="#54c7bc"/>
+    </linearGradient>
+    <filter id="glow1" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded backdrop -->
+  <rect width="512" height="512" rx="112" fill="url(#bg1)"/>
+  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="#1f3644" stroke-width="2"/>
+
+  <!-- Subtle corona rings -->
+  <circle cx="256" cy="248" r="196" fill="none" stroke="#54c7bc" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="10 12"/>
+  <circle cx="256" cy="248" r="174" fill="none" stroke="#67d9a6" stroke-opacity="0.22" stroke-width="3"/>
+
+  <!-- Outer Omega (Ω) open ring with grounded feet (Index 3 -> 5 cycle) -->
+  <g filter="url(#glow1)">
+    <path d="M 164 368 H 204 A 136 136 0 1 1 308 368 H 348"
+          fill="none" stroke="url(#tealSage)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Inner Alpha (A) apex connecting back cleanly -->
+  <path d="M 256 126 L 178 338 M 256 126 L 334 338"
+        fill="none" stroke="#ebf3f7" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- IO core inside Alpha: vertical 'I' input bar + circular 'O' node -->
+  <line x1="256" y1="194" x2="256" y2="278" stroke="url(#indigoTeal)" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="256" cy="306" r="24" fill="#0d161c" stroke="url(#tealSage)" stroke-width="14"/>
+  <circle cx="256" cy="306" r="6" fill="#8ff5e3"/>
+
+  <!-- Subtle direction nodes marking Ω -> Α synthesis -->
+  <circle cx="164" cy="368" r="7" fill="#ebb35e"/>
+  <circle cx="348" cy="368" r="7" fill="#8ff5e3"/>
+</svg>

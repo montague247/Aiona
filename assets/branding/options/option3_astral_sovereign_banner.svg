@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Aiona Option 3 Astral Sovereign Banner">
+  <defs>
+    <radialGradient id="bgB3" cx="25%" cy="50%" r="85%">
+      <stop offset="0%" stop-color="#192530"/>
+      <stop offset="100%" stop-color="#090f14"/>
+    </radialGradient>
+    <linearGradient id="goldWarmB3" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f7da9c"/>
+      <stop offset="50%" stop-color="#ebb35e"/>
+      <stop offset="100%" stop-color="#c68a32"/>
+    </linearGradient>
+    <linearGradient id="seaTealB3" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2b8b84"/>
+      <stop offset="100%" stop-color="#8cf2e6"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="420" rx="24" fill="url(#bgB3)"/>
+  <rect x="14" y="14" width="1252" height="392" rx="16" fill="none" stroke="#ebb35e" stroke-opacity="0.22" stroke-width="1.5"/>
+
+  <!-- Emblem -->
+  <g transform="translate(86 78) scale(0.52)">
+    <rect width="512" height="512" rx="112" fill="#0d151c" stroke="#ebb35e" stroke-opacity="0.35" stroke-width="3"/>
+    <polygon points="256,42 470,256 256,470 42,256" fill="none" stroke="#233742" stroke-width="2"/>
+    <path d="M 150 374 H 196 A 144 144 0 1 1 316 374 H 362" fill="none" stroke="url(#goldWarmB3)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="256,104 166,348 346,348" fill="none" stroke="url(#seaTealB3)" stroke-width="16" stroke-linejoin="round"/>
+    <line x1="256" y1="164" x2="256" y2="394" stroke="#ebf3f7" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="256" cy="264" r="32" fill="#0d151c" stroke="url(#goldWarmB3)" stroke-width="12"/>
+    <circle cx="256" cy="264" r="10" fill="#8cf2e6"/>
+  </g>
+
+  <!-- Sovereign Wordmark -->
+  <g transform="translate(410 198)">
+    <text font-family="Georgia, 'Times New Roman', serif" font-size="96" font-weight="700" letter-spacing="18" fill="#f7da9c">
+      AIONA
+    </text>
+    <line x1="0" y1="30" x2="620" y2="30" stroke="url(#goldWarmB3)" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="2" y="72" font-family="Inter, -apple-system, sans-serif" font-size="18" fill="#a1bac7" letter-spacing="5">
+      ARTIFICIAL INTELLIGENCE  ·  I/O  ·  OMEGA TO ALPHA
+    </text>
+  </g>
+</svg>
