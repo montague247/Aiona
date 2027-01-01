@@ -389,6 +389,8 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `POST /api/mode` | Switches Brain mode. JSON body: `{"mode": "Standby" \| "ActiveListening" \| "Thinking" \| "Speaking" \| "Registering"}` (unrecognized values default to `Standby`). |
 | `POST /api/chat` | Submits a text prompt to `AionaBrainEngine` (requires Ollama at `OllamaBaseUrl`). JSON body: `{"text": "...", "language": "en"}` (`language` optional). |
 | `POST /api/wakeword` | Triggers wakeword activation programmatically (or from remote nodes). Optional JSON body: `{"phrase": "aiona", "modelId": "aiona", "score": 0.95, "trailingUtterance": "Hey Aiona, what time is it?"}`; returns `WakewordActivationResponse` (`state` and optional `turn`). |
+| `POST /api/stt/transcribe` | Transcribes a 16-bit PCM WAV upload (raw `audio/wav` body or multipart `file`) using the configured `ISttWorker` (`OpenAiSttWorker`, requires `allowCloudFallback: true`). Optional query params: `?language=de&submit=true`. |
+| `POST /api/stt/transcript` | Submits an already transcribed utterance JSON payload directly into `WakewordAudioArchiveStore` and `IVoiceTranscriptHandler`. |
 | `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
 | `GET /api/audio-archive` | Returns Audio Archive status (`active`, resolved `environment`, `archiveDirectory`, `entryCount`, `totalBytes`). |
 | `GET /api/audio-archive/recent` | Lists recent archived wake-word match metadata entries (`?limit=20`, up to `100`). |
@@ -465,6 +467,56 @@ curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
 ```
 
 When `audioFiles` or `captureLive: true` completes, `Aiona.Host` runs [services/speaker/register.py](services/speaker/register.py) (`--speaker-id`, `--language`, `--json`), writes the unique `speaker_id` and language into `models/speaker/profiles.json` (saving WAVs under `models/speaker/recordings/<speaker_id>/`), and automatically signals the running `PythonWakewordWorker` (`reload_speakers`) so wake-word speaker identification recognizes the newly registered speaker without restarting `Aiona.Host` (you can also call `POST /api/speaker/reload` manually after external CLI registrations).
+
+### Using OpenAI (STT)
+
+OpenAI Audio Transcriptions (`/v1/audio/transcriptions`) is supported by both [OpenAiSttWorker](src/Aiona.Workers/Runtime/OpenAiSttWorker.cs) in `Aiona.Host` and [OpenAiSttEngine](services/ui/stt.py) in the Python testing UI / wakeword worker.
+
+- **Supported STT models** (also cataloged in [config/ai_registry.json](config/ai_registry.json)):
+  - `gpt-transcribe`
+  - `gpt-4o-transcribe`
+  - `gpt-4o-mini-transcribe`
+  - `whisper-1` (uses `verbose_json` to return detected `language` and `duration`)
+  - Aliases with `openai:<model>` or `openai/<model>` (for example `openai:gpt-transcribe`) are normalized automatically.
+
+1. **Set runtime credentials (never store secrets or URLs in `config/*.json`)**:
+
+```bash
+export OPENAI_API_KEY="sk-..."
+# Optional: override the default https://api.openai.com/v1 endpoint (e.g. proxy or gateway)
+export OPENAI_BASE_URL="https://api.openai.com/v1"
+```
+
+2. **Enable cloud STT in `Aiona.Host` (`config/aiona.json`)**:
+
+Cloud STT is gated by `BrainOptions.AllowCloudFallback` (defaults to `false`). Create or update `config/aiona.json` with:
+
+```json
+{
+  "allowCloudFallback": true,
+  "sttModel": "gpt-transcribe",
+  "stt_language_candidates": "de,en"
+}
+```
+
+If `sttModel` is set to an OpenAI model while `allowCloudFallback` is `false`, `Aiona.Host` logs a warning, falls back to local `whisper-base` for the Python wakeword worker, and rejects `POST /api/stt/transcribe` with HTTP `403`.
+
+3. **Test OpenAI STT via `Aiona.Host` (`POST /api/stt/transcribe`)**:
+
+```bash
+# Transcribe a 16-bit PCM WAV file (multipart upload)
+curl -s -X POST "http://127.0.0.1:8765/api/stt/transcribe?language=de" \
+  -F "file=@path/to/utterance.wav"
+
+# Or raw WAV body and submit the resulting transcript to Brain + Audio Archive
+curl -s -X POST "http://127.0.0.1:8765/api/stt/transcribe?language=de&submit=true" \
+  -H "Content-Type: audio/wav" \
+  --data-binary "@path/to/utterance.wav"
+```
+
+4. **Use OpenAI STT in the Python UI or wakeword worker**:
+
+- In [config/ui.json](config/ui.json), set `"stt": { "model": "gpt-transcribe", ... }`, or select the model via `--stt-model gpt-transcribe` when invoking [services/wakeword/worker.py](services/wakeword/worker.py) / [services/wakeword/test_model.py](services/wakeword/test_model.py).
 
 ---
 
