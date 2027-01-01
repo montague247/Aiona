@@ -114,7 +114,7 @@ public static class Program
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
             builder.Services.AddSingleton<ITtsWorker, InMemoryTtsWorker>();
             var effectiveSttModel = options.SttModel;
-            if (OpenAiSttWorker.IsOpenAiSttModel(effectiveSttModel) && !options.AllowCloudFallback)
+            if (SttModelHelper.IsCloudSttModel(effectiveSttModel) && !options.AllowCloudFallback)
             {
                 Log.Warning(
                     "Configured STT model {SttModel} requires external cloud access, but AllowCloudFallback is false; falling back to local whisper-base.",
@@ -123,13 +123,23 @@ public static class Program
             }
 
             builder.Services.AddSingleton<ISttWorker>(sp =>
-                new OpenAiSttWorker(
+            {
+                var supervisor = sp.GetRequiredService<IWorkerSupervisor>();
+                if (GeminiSttWorker.IsGeminiSttModel(effectiveSttModel))
+                {
+                    return new GeminiSttWorker(
+                        new GeminiSttOptions(ModelId: effectiveSttModel),
+                        supervisor);
+                }
+
+                return new OpenAiSttWorker(
                     sp.GetRequiredService<HttpClient>(),
                     new OpenAiSttOptions(
                         ModelId: OpenAiSttWorker.IsOpenAiSttModel(effectiveSttModel)
                             ? effectiveSttModel
                             : "gpt-transcribe"),
-                    sp.GetRequiredService<IWorkerSupervisor>()));
+                    supervisor);
+            });
             builder.Services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();
@@ -311,7 +321,7 @@ public static class Program
                 IVoiceTranscriptHandler transcriptHandler,
                 CancellationToken ct) =>
             {
-                if (!options.AllowCloudFallback && sttWorker is OpenAiSttWorker)
+                if (!options.AllowCloudFallback && sttWorker is OpenAiSttWorker or GeminiSttWorker)
                 {
                     return Results.Text(
                         "Cloud STT is disabled (AllowCloudFallback=false).",
@@ -374,7 +384,8 @@ public static class Program
                         NodeId: options.NodeId,
                         Room: options.Room,
                         CapturedAtUtc: DateTimeOffset.UtcNow);
-                    await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: "openai_stt_http", cancellationToken: ct);
+                    var archiveSource = sttWorker is GeminiSttWorker ? "gemini_stt_http" : "openai_stt_http";
+                    await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: archiveSource, cancellationToken: ct);
                     await transcriptHandler.HandleTranscriptAsync(sttEvent, ct);
                 }
 

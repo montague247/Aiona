@@ -6216,6 +6216,7 @@
       "roles": [
         "reasoning",
         "chat",
+        "stt",
         "vision",
         "tool_calling"
       ],
@@ -6265,6 +6266,7 @@
       "roles": [
         "fast_chat",
         "router",
+        "stt",
         "vision",
         "tool_calling"
       ],
@@ -6298,6 +6300,56 @@
         "currency": "USD",
         "input_per_1m_tokens": 0.15,
         "output_per_1m_tokens": 0.6
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 1048576,
+      "max_output_tokens": 65536
+    },
+    {
+      "id": "gemini-3.1-flash-lite-preview",
+      "display_name": "Gemini 3.1 Flash-Lite (Preview)",
+      "provider": "google_gemini",
+      "family": "gemini-3",
+      "modality": "multimodal",
+      "roles": [
+        "fast_chat",
+        "router",
+        "stt",
+        "vision",
+        "tool_calling"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "json_schema": true,
+        "thinking_reasoning": true,
+        "vision": true,
+        "multilingual": true,
+        "audio_input": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "ultra_low",
+      "quality_tier": "fast",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.075,
+        "output_per_1m_tokens": 0.3
       },
       "privacy_tier": "external_cloud",
       "license": "Proprietary",
@@ -6358,6 +6410,7 @@
       "roles": [
         "reasoning",
         "chat",
+        "stt",
         "vision",
         "tool_calling"
       ],
@@ -6407,6 +6460,7 @@
       "roles": [
         "fast_chat",
         "router",
+        "stt",
         "vision",
         "tool_calling"
       ],
@@ -6455,7 +6509,8 @@
       "modality": "multimodal",
       "roles": [
         "router",
-        "fast_chat"
+        "fast_chat",
+        "stt"
       ],
       "capabilities": {
         "streaming": true,
@@ -6534,6 +6589,174 @@
       "license": "Proprietary",
       "status": "active",
       "context_window_tokens": 32768
+    },
+    {
+      "id": "gemini-2.5-pro-preview-tts",
+      "display_name": "Gemini 2.5 Pro TTS (Preview)",
+      "provider": "google_gemini",
+      "family": "gemini-2.5",
+      "modality": "tts",
+      "roles": [
+        "tts"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "audio_output": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "medium",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 1.0,
+        "output_per_1m_tokens": 20.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 32768
+    },
+    {
+      "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+      "display_name": "Gemini 2.5 Flash Native Audio (Live)",
+      "provider": "google_gemini",
+      "family": "gemini-2.5",
+      "modality": "audio_realtime",
+      "roles": [
+        "chat",
+        "stt",
+        "tts"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "audio_input": true,
+        "audio_output": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.5,
+        "output_per_1m_tokens": 2.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 128000
+    },
+    {
+      "id": "gemini-transcribe-1",
+      "display_name": "Gemini Transcribe 1",
+      "provider": "google_gemini",
+      "family": "gemini-transcribe",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.15,
+        "output_per_1m_tokens": 0.6
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 1048576
+    },
+    {
+      "id": "gemini-transcribe-live-1",
+      "display_name": "Gemini Transcribe Live 1",
+      "provider": "google_gemini",
+      "family": "gemini-transcribe",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "ultra_low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.15,
+        "output_per_1m_tokens": 0.6
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 1048576
     },
     {
       "id": "gemini-embedding-001",

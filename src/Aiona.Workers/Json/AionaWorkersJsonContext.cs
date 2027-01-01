@@ -13,5 +13,6 @@ namespace Aiona.Workers.Json;
 [JsonSerializable(typeof(AudioArchiveStatus))]
 [JsonSerializable(typeof(PythonSpeakerRegistrationJsonResult))]
 [JsonSerializable(typeof(OpenAiTranscriptionResponse))]
+[JsonSerializable(typeof(GeminiSttTranscriptPayload))]
 [JsonSerializable(typeof(SttTranscriptResult))]
 public sealed partial class AionaWorkersJsonContext : JsonSerializerContext;

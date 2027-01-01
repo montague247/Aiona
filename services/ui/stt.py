@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 import io
+import json
 import os
 from pathlib import Path
 import tarfile
@@ -20,6 +22,7 @@ from speaker.common import SAMPLE_RATE, download_file
 
 ASR_RELEASE_BASE_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 STT_MODELS: dict[str, str] = {
     "whisper-tiny": "sherpa-onnx-whisper-tiny.tar.bz2",
@@ -38,6 +41,25 @@ OPENAI_STT_MODELS: tuple[str, ...] = (
 )
 _OPENAI_STT_MODEL_SET = set(OPENAI_STT_MODELS)
 
+GEMINI_STT_MODELS: tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-pro",
+    "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-transcribe-1",
+)
+_GEMINI_STT_MODEL_SET = set(GEMINI_STT_MODELS)
+_GEMINI_PREFIXES: tuple[str, ...] = (
+    "google_gemini:",
+    "google_gemini/",
+    "google:",
+    "google/",
+    "gemini:",
+    "gemini/",
+)
+
 
 def is_openai_stt_model(model_id: str) -> bool:
     """Return True when model_id selects an OpenAI cloud Audio Transcriptions model."""
@@ -45,6 +67,14 @@ def is_openai_stt_model(model_id: str) -> bool:
     if raw.startswith(("openai:", "openai/")):
         return True
     return raw in _OPENAI_STT_MODEL_SET
+
+
+def is_gemini_stt_model(model_id: str) -> bool:
+    """Return True when model_id selects a Google Gemini audio transcription model."""
+    raw = (model_id or "").strip().lower()
+    if raw.startswith(_GEMINI_PREFIXES) or raw.startswith("gemini-"):
+        return True
+    return raw in _GEMINI_STT_MODEL_SET
 
 
 def normalize_openai_stt_model(model_id: str) -> str:
@@ -58,9 +88,19 @@ def normalize_openai_stt_model(model_id: str) -> str:
     return raw or "gpt-transcribe"
 
 
+def normalize_gemini_stt_model(model_id: str) -> str:
+    """Strip optional provider prefix and normalize a Google Gemini STT model identifier."""
+    raw = (model_id or "").strip()
+    lower = raw.lower()
+    for prefix in _GEMINI_PREFIXES:
+        if lower.startswith(prefix):
+            return raw[len(prefix) :].strip() or "gemini-2.5-flash"
+    return raw or "gemini-2.5-flash"
+
+
 def list_supported_stt_models() -> list[str]:
-    """Return all supported local sherpa-onnx and OpenAI STT model IDs."""
-    return [*STT_MODELS.keys(), *OPENAI_STT_MODELS]
+    """Return all supported local sherpa-onnx, OpenAI, and Google Gemini STT model IDs."""
+    return [*STT_MODELS.keys(), *OPENAI_STT_MODELS, *GEMINI_STT_MODELS]
 
 
 def encode_pcm16_wav_bytes(samples_16k: np.ndarray, sample_rate: int = SAMPLE_RATE) -> bytes:
@@ -295,6 +335,168 @@ class OpenAiSttEngine:
         )
 
 
+class GeminiSttEngine:
+    """Speech-to-Text engine backed by the Google Gemini generateContent REST API."""
+
+    def __init__(
+        self,
+        model_id: str = "gemini-2.5-flash",
+        language: str = "",
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        prompt: Optional[str] = None,
+        timeout_seconds: float = 60.0,
+    ) -> None:
+        self.model_id = normalize_gemini_stt_model(model_id)
+        self.language = (language or "").strip()
+        self._explicit_api_key = api_key
+        self._base_url = (
+            base_url or os.environ.get("GEMINI_BASE_URL") or DEFAULT_GEMINI_BASE_URL
+        ).rstrip("/")
+        self._prompt = prompt
+        self._timeout_seconds = float(timeout_seconds)
+
+    def _resolve_api_key(self) -> str:
+        key = (
+            self._explicit_api_key
+            or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GOOGLE_API_KEY")
+            or ""
+        ).strip()
+        if not key:
+            raise RuntimeError(
+                f"Google Gemini STT model '{self.model_id}' requires GEMINI_API_KEY or GOOGLE_API_KEY."
+            )
+        return key
+
+    def ensure_loaded(self) -> str:
+        """Validate Gemini API key configuration and return normalized model ID."""
+        self._resolve_api_key()
+        return self.model_id
+
+    def transcribe(
+        self,
+        samples_16k: np.ndarray,
+        sample_rate: int = SAMPLE_RATE,
+        language_override: Optional[str] = None,
+    ) -> SttResult:
+        """Send 16 kHz audio as an inline WAV part to Gemini generateContent."""
+        audio = np.ascontiguousarray(samples_16k, dtype=np.float32).reshape(-1)
+        duration_sec = audio.size / float(max(1, sample_rate))
+        if audio.size == 0:
+            return SttResult(text="", language=self.language, audio_duration_sec=0.0, inference_ms=0)
+
+        api_key = self._resolve_api_key()
+        wav_bytes = encode_pcm16_wav_bytes(audio, sample_rate=sample_rate)
+        wav_b64 = base64.b64encode(wav_bytes).decode("ascii")
+        effective_lang = (self.language if language_override is None else language_override or "").strip().lower()
+
+        instruction = "Transcribe the spoken audio verbatim. Do not translate, summarize, or add commentary."
+        if effective_lang:
+            instruction = (
+                f"Transcribe the spoken audio verbatim (expected language: {effective_lang}). "
+                "Do not translate, summarize, or add commentary."
+            )
+        if self._prompt:
+            instruction = f"{instruction} Context: {self._prompt.strip()}"
+
+        started = time.monotonic()
+        if "transcribe" in self.model_id.lower():
+            resp = requests.post(
+                f"{self._base_url}/interactions",
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "model": self.model_id,
+                    "input": {
+                        "type": "audio",
+                        "mime_type": "audio/wav",
+                        "data": wav_b64,
+                        "channels": 1,
+                        "sample_rate": int(sample_rate),
+                    },
+                    "system_instruction": instruction,
+                },
+                timeout=self._timeout_seconds,
+            )
+        else:
+            resp = requests.post(
+                f"{self._base_url}/models/{self.model_id}:generateContent",
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "contents": [
+                        {
+                            "role": "user",
+                            "parts": [
+                                {"text": instruction},
+                                {"inlineData": {"mimeType": "audio/wav", "data": wav_b64}},
+                            ],
+                        }
+                    ],
+                    "generationConfig": {
+                        "temperature": 0.0,
+                        "responseMimeType": "application/json",
+                        "responseSchema": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "text": {"type": "STRING"},
+                                "language": {"type": "STRING"},
+                            },
+                            "required": ["text", "language"],
+                        },
+                    },
+                },
+                timeout=self._timeout_seconds,
+            )
+
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"Google Gemini transcription failed ({resp.status_code}): {resp.text.strip()[:300]}"
+            )
+
+        payload = resp.json()
+        raw_output = ""
+        if "transcribe" in self.model_id.lower():
+            for step in payload.get("steps") or []:
+                if isinstance(step, dict) and step.get("type") == "model_output":
+                    for item in step.get("content") or []:
+                        if isinstance(item, dict) and item.get("text"):
+                            raw_output = str(item["text"])
+                            break
+                if raw_output:
+                    break
+            if not raw_output:
+                for item in payload.get("outputs") or []:
+                    if isinstance(item, dict) and item.get("text"):
+                        raw_output = str(item["text"])
+                        break
+            if not raw_output:
+                raw_output = str(payload.get("output_text") or "")
+        else:
+            candidates = payload.get("candidates") or []
+            if candidates:
+                parts = ((candidates[0].get("content") or {}).get("parts")) or []
+                raw_output = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
+
+        raw_output = raw_output.strip()
+        raw_text = raw_output
+        detected_lang = effective_lang or "en"
+        if raw_output.startswith("{"):
+            try:
+                parsed = json.loads(raw_output)
+                raw_text = str(parsed.get("text") or "").strip()
+                detected_lang = str(parsed.get("language") or effective_lang or "en").strip().lower()
+            except ValueError:
+                pass
+
+        elapsed_ms = int(round((time.monotonic() - started) * 1000))
+        return SttResult(
+            text=raw_text,
+            language=detected_lang,
+            audio_duration_sec=round(duration_sec, 3),
+            inference_ms=elapsed_ms,
+        )
+
+
 def create_stt_engine(
     model_id: str,
     models_dir: Path,
@@ -303,8 +505,18 @@ def create_stt_engine(
     num_threads: int = 4,
     openai_api_key: Optional[str] = None,
     openai_base_url: Optional[str] = None,
-) -> WhisperSttEngine | OpenAiSttEngine:
-    """Create either an OpenAI cloud STT engine or a local sherpa-onnx Whisper engine."""
+    gemini_api_key: Optional[str] = None,
+    gemini_base_url: Optional[str] = None,
+) -> WhisperSttEngine | OpenAiSttEngine | GeminiSttEngine:
+    """Create a local sherpa-onnx Whisper engine or an OpenAI/Gemini cloud STT engine."""
+    if is_gemini_stt_model(model_id):
+        return GeminiSttEngine(
+            model_id=model_id,
+            language=language,
+            api_key=gemini_api_key,
+            base_url=gemini_base_url,
+        )
+
     if is_openai_stt_model(model_id):
         return OpenAiSttEngine(
             model_id=model_id,

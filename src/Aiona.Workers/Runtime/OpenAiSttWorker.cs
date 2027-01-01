@@ -62,25 +62,8 @@ public sealed class OpenAiSttWorker : ISttWorker
     /// <summary>
     /// Strips <c>openai:</c> or <c>openai/</c> prefixes from a configured model identifier.
     /// </summary>
-    public static string NormalizeModelId(string? modelId)
-    {
-        if (string.IsNullOrWhiteSpace(modelId))
-        {
-            return "gpt-transcribe";
-        }
-
-        var trimmed = modelId.Trim();
-        if (trimmed.StartsWith("openai:", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed["openai:".Length..].Trim();
-        }
-        else if (trimmed.StartsWith("openai/", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed["openai/".Length..].Trim();
-        }
-
-        return string.IsNullOrWhiteSpace(trimmed) ? "gpt-transcribe" : trimmed;
-    }
+    public static string NormalizeModelId(string? modelId) =>
+        SttModelHelper.StripProviderPrefix(modelId, "gpt-transcribe", "openai:", "openai/");
 
     /// <summary>
     /// Selects the richest JSON response format supported by the target OpenAI model.
@@ -98,7 +81,7 @@ public sealed class OpenAiSttWorker : ISttWorker
         string? languageHint = null,
         CancellationToken cancellationToken = default)
     {
-        var fallbackLanguage = NormalizeLanguageHint(languageHint) ?? "en";
+        var fallbackLanguage = SttModelHelper.NormalizeLanguageHint(languageHint) ?? "en";
         if (pcm16k.IsEmpty)
         {
             return new SttTranscriptResult(string.Empty, fallbackLanguage, 0.0, 0);
@@ -126,7 +109,7 @@ public sealed class OpenAiSttWorker : ISttWorker
             new StringContent(Math.Clamp(_options.Temperature, 0.0, 1.0).ToString("0.###", CultureInfo.InvariantCulture)),
             "temperature");
 
-        var normalizedHint = NormalizeLanguageHint(languageHint);
+        var normalizedHint = SttModelHelper.NormalizeLanguageHint(languageHint);
         if (!string.IsNullOrWhiteSpace(normalizedHint))
         {
             form.Add(new StringContent(normalizedHint), "language");
@@ -174,7 +157,7 @@ public sealed class OpenAiSttWorker : ISttWorker
             AionaWorkersJsonContext.Default.OpenAiTranscriptionResponse);
 
         var text = (parsed?.Text ?? string.Empty).Trim();
-        var detectedLanguage = NormalizeLanguageHint(parsed?.Language)
+        var detectedLanguage = SttModelHelper.NormalizeLanguageHint(parsed?.Language)
                                ?? normalizedHint
                                ?? "unknown";
         var durationSeconds = parsed?.Duration
@@ -224,17 +207,5 @@ public sealed class OpenAiSttWorker : ISttWorker
         }
 
         return candidate.Trim().TrimEnd('/');
-    }
-
-    private static string? NormalizeLanguageHint(string? languageHint)
-    {
-        if (string.IsNullOrWhiteSpace(languageHint))
-        {
-            return null;
-        }
-
-        var normalized = languageHint.Trim().Replace('_', '-').ToLowerInvariant();
-        var dashIdx = normalized.IndexOf('-');
-        return dashIdx > 0 ? normalized[..dashIdx] : normalized;
     }
 }

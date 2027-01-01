@@ -389,7 +389,7 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `POST /api/mode` | Switches Brain mode. JSON body: `{"mode": "Standby" \| "ActiveListening" \| "Thinking" \| "Speaking" \| "Registering"}` (unrecognized values default to `Standby`). |
 | `POST /api/chat` | Submits a text prompt to `AionaBrainEngine` (requires Ollama at `OllamaBaseUrl`). JSON body: `{"text": "...", "language": "en"}` (`language` optional). |
 | `POST /api/wakeword` | Triggers wakeword activation programmatically (or from remote nodes). Optional JSON body: `{"phrase": "aiona", "modelId": "aiona", "score": 0.95, "trailingUtterance": "Hey Aiona, what time is it?"}`; returns `WakewordActivationResponse` (`state` and optional `turn`). |
-| `POST /api/stt/transcribe` | Transcribes a 16-bit PCM WAV upload (raw `audio/wav` body or multipart `file`) using the configured `ISttWorker` (`OpenAiSttWorker`, requires `allowCloudFallback: true`). Optional query params: `?language=de&submit=true`. |
+| `POST /api/stt/transcribe` | Transcribes a 16-bit PCM WAV upload (raw `audio/wav` body or multipart `file`) using the configured `ISttWorker` (`OpenAiSttWorker` or `GeminiSttWorker`, requires `allowCloudFallback: true`). Optional query params: `?language=de&submit=true`. |
 | `POST /api/stt/transcript` | Submits an already transcribed utterance JSON payload directly into `WakewordAudioArchiveStore` and `IVoiceTranscriptHandler`. |
 | `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
 | `GET /api/audio-archive` | Returns Audio Archive status (`active`, resolved `environment`, `archiveDirectory`, `entryCount`, `totalBytes`). |
@@ -517,6 +517,47 @@ curl -s -X POST "http://127.0.0.1:8765/api/stt/transcribe?language=de&submit=tru
 4. **Use OpenAI STT in the Python UI or wakeword worker**:
 
 - In [config/ui.json](config/ui.json), set `"stt": { "model": "gpt-transcribe", ... }`, or select the model via `--stt-model gpt-transcribe` when invoking [services/wakeword/worker.py](services/wakeword/worker.py) / [services/wakeword/test_model.py](services/wakeword/test_model.py).
+
+### Using Google Gemini (STT)
+
+Google Gemini Audio Transcription is supported in `Aiona.Host` via the official `Google.GenAI` C# SDK ([GeminiSttWorker](src/Aiona.Workers/Runtime/GeminiSttWorker.cs)) and in Python via [GeminiSttEngine](services/ui/stt.py).
+
+- **Supported STT models** (also cataloged in [config/ai_registry.json](config/ai_registry.json)):
+  - Multimodal Gemini models (`generateContent` with inline `audio/wav` + structured JSON schema): `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`, `gemini-3-flash-preview`, `gemini-3.1-pro-preview`, `gemini-3.1-flash-lite-preview`
+  - Dedicated Gemini transcription models (Interactions API): `gemini-transcribe-1`, `gemini-transcribe-live-1`
+  - Aliases with `google:<model>`, `gemini:<model>`, `google_gemini:<model>` (or `/` variants) are normalized automatically.
+
+1. **Set runtime credentials (never store secrets or URLs in `config/*.json`)**:
+
+```bash
+export GEMINI_API_KEY="AIza..."
+# GOOGLE_API_KEY is also accepted as a fallback environment variable
+# Optional: override the default Gemini API endpoint
+export GEMINI_BASE_URL="https://generativelanguage.googleapis.com"
+```
+
+2. **Enable Gemini STT in `Aiona.Host` (`config/aiona.json`)**:
+
+```json
+{
+  "allowCloudFallback": true,
+  "sttModel": "gemini-2.5-flash",
+  "stt_language_candidates": "de,en"
+}
+```
+
+When `allowCloudFallback` is `false`, `Aiona.Host` falls back to local `whisper-base` for wakeword/STT worker startup and rejects `POST /api/stt/transcribe` with HTTP `403`.
+
+3. **Test Gemini STT via `Aiona.Host` (`POST /api/stt/transcribe`)**:
+
+```bash
+curl -s -X POST "http://127.0.0.1:8765/api/stt/transcribe?language=de" \
+  -F "file=@path/to/utterance.wav"
+```
+
+4. **Use Gemini STT in the Python UI or wakeword worker**:
+
+- In [config/ui.json](config/ui.json), set `"stt": { "model": "gemini-2.5-flash", ... }`, or pass `--stt-model gemini-2.5-flash` to [services/wakeword/worker.py](services/wakeword/worker.py) / [services/wakeword/test_model.py](services/wakeword/test_model.py).
 
 ---
 

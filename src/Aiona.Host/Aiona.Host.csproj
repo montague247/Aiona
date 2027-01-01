@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <GoogleGenAIRootAuthAssemblies>false</GoogleGenAIRootAuthAssemblies>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Aiona.Core\Aiona.Core.csproj" />
