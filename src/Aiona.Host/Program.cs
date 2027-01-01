@@ -169,7 +169,7 @@ public static class Program
             builder.Services.AddSingleton<IContinuousVoiceWorker>(sp =>
                 (IContinuousVoiceWorker)sp.GetRequiredService<IWakewordWorker>());
             builder.Services.AddSingleton<IAionaBrain, AionaBrainEngine>();
-            builder.Services.AddSingleton<IVoiceTranscriptHandler, LoggingVoiceTranscriptHandler>();
+            builder.Services.AddSingleton<IVoiceTranscriptHandler, SpeakerRegistrationVoiceTranscriptHandler>();
 
             builder.Services.AddHostedService<WorkerSupervisorHostedService>();
             builder.Services.AddHostedService<BrainInactivityMonitorWorker>();
