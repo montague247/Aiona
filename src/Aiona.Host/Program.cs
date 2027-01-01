@@ -77,10 +77,37 @@ public static class Program
 
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
             builder.Services.AddSingleton<ITtsWorker, InMemoryTtsWorker>();
+            builder.Services.AddSingleton<IWakewordWorker>(sp =>
+            {
+                var platform = PlatformEnvironmentInfo.Detect();
+                var repoRoot = ResolveRepoRoot();
+                var pythonPath = Path.Combine(repoRoot, platform.DefaultWorkerPythonRelativePath);
+                var wakewordServiceDir = Path.Combine(repoRoot, "services", "wakeword");
+
+                if (options.WakewordEnabled && File.Exists(pythonPath) && Directory.Exists(wakewordServiceDir))
+                {
+                    var workerOpts = new WakewordWorkerOptions(
+                        RepoRoot: repoRoot,
+                        PythonExecutablePath: pythonPath,
+                        ModelNameOrPath: options.WakewordModel,
+                        Threshold: options.WakewordThreshold,
+                        DebounceSeconds: options.WakewordDebounceSeconds,
+                        NodeId: options.NodeId,
+                        Room: options.Room);
+                    return new PythonWakewordWorker(workerOpts, sp.GetRequiredService<IWorkerSupervisor>());
+                }
+
+                Log.Information(
+                    "Using in-memory wakeword worker (enabled={Enabled}, pythonExists={PythonExists}); trigger via POST /api/wakeword.",
+                    options.WakewordEnabled,
+                    File.Exists(pythonPath));
+                return new InMemoryWakewordWorker(options.WakewordModel);
+            });
             builder.Services.AddSingleton<IAionaBrain, AionaBrainEngine>();
 
             builder.Services.AddHostedService<WorkerSupervisorHostedService>();
             builder.Services.AddHostedService<BrainInactivityMonitorWorker>();
+            builder.Services.AddHostedService<WakewordActivationHostedService>();
 
             var app = builder.Build();
 
@@ -106,6 +133,25 @@ public static class Program
             });
             app.MapPost("/api/chat", async (ChatRequest req, IAionaBrain brain, CancellationToken ct) =>
                 Results.Ok(await brain.SubmitTextPromptAsync(req.Text, languageHint: req.Language, cancellationToken: ct)));
+            app.MapPost("/api/wakeword", async (WakewordRequest? req, IAionaBrain brain, IWakewordWorker wakeword, CancellationToken ct) =>
+            {
+                var phrase = string.IsNullOrWhiteSpace(req?.Phrase) ? options.WakewordModel : req.Phrase.Trim();
+                var modelId = string.IsNullOrWhiteSpace(req?.ModelId) ? options.WakewordModel : req.ModelId.Trim();
+                var score = req is { Score: > 0 } ? req.Score : 1.0;
+                var nodeId = string.IsNullOrWhiteSpace(req?.NodeId) ? options.NodeId : req.NodeId.Trim();
+                var room = string.IsNullOrWhiteSpace(req?.Room) ? options.Room : req.Room.Trim();
+
+                await wakeword.ResetAsync(ct);
+                var turn = await brain.HandleWakewordAsync(
+                    modelId,
+                    phrase,
+                    score,
+                    nodeId,
+                    room,
+                    trailingUtterance: req?.TrailingUtterance,
+                    cancellationToken: ct);
+                return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
+            });
             app.MapPost("/api/barge-in", async (IAionaBrain brain, CancellationToken ct) =>
             {
                 await brain.TriggerBargeInAsync(ct);
@@ -152,5 +198,25 @@ public static class Program
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, relPath))
         };
         return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static string ResolveRepoRoot()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            var dir = new DirectoryInfo(start);
+            for (var i = 0; i < 6 && dir is not null; i++)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "services", "wakeword"))
+                    || File.Exists(Path.Combine(dir.FullName, "config", "ai_registry.json")))
+                {
+                    return dir.FullName;
+                }
+
+                dir = dir.Parent;
+            }
+        }
+
+        return Environment.CurrentDirectory;
     }
 }

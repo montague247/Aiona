@@ -304,6 +304,26 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Keep listening after activation instead of exiting on first detection",
     )
+    parser.add_argument(
+        "--worker",
+        action="store_true",
+        help="Run as a headless JSON-lines worker process for service orchestration",
+    )
+    parser.add_argument(
+        "--node-id",
+        default="local",
+        help="Logical node identifier attached to worker activation events (default: local)",
+    )
+    parser.add_argument(
+        "--room",
+        default="default",
+        help="Room label attached to worker activation events (default: default)",
+    )
+    parser.add_argument(
+        "--exit-on-stdin-eof",
+        action="store_true",
+        help="Exit worker mode cleanly when stdin reaches EOF (used by parent supervisors)",
+    )
     return parser.parse_args(argv)
 
 
@@ -322,6 +342,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     device: Optional[int | str] = args.device
     if isinstance(device, str) and device.isdigit():
         device = int(device)
+
+    if args.worker:
+        from wakeword.worker import run_wakeword_worker
+
+        return run_wakeword_worker(
+            model_spec=selected_model,
+            models_dir=args.models_dir,
+            threshold=args.threshold,
+            debounce_seconds=args.debounce,
+            device=device,
+            node_id=args.node_id,
+            room=args.room,
+            exit_on_stdin_eof=args.exit_on_stdin_eof,
+        )
 
     try:
         if selected_model is None:

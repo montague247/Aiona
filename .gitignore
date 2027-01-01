@@ -29,6 +29,7 @@ project.fragment.lock.json
 artifacts/
 .local/
 .nuget/
+/Library/
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt

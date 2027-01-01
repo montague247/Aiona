@@ -16,4 +16,9 @@ public sealed record BrainOptions(
     int SemanticRecallLimit = 8,
     int HistoryTurns = 10,
     int MaxToolsPerTurn = 10,
-    bool AllowCloudFallback = false);
+    bool AllowCloudFallback = false,
+    bool WakewordEnabled = true,
+    double WakewordThreshold = 0.5,
+    double WakewordDebounceSeconds = 2.0,
+    string NodeId = "local",
+    string Room = "default");

@@ -367,7 +367,7 @@ dotnet publish src/Aiona.Console -c Release -o artifacts/console
 **Configuration & Runtime Paths (relative to working directory):**
 - **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
 - **Brain Options**: `config/aiona.brain.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
-- **Note**: In the current milestone, `Aiona.Host` uses `OllamaChatClient` for `/api/chat`, `InMemoryTtsWorker` for TTS calls, and `CrossPlatformWorkerSupervisor` to prepare worker endpoints while full Python worker IPC streaming (see [docs/PROTOCOLS.md](docs/PROTOCOLS.md)) is being wired up.
+- **Note**: `Aiona.Host` runs live wakeword activation in `WakewordActivationHostedService` via [services/wakeword/worker.py](services/wakeword/worker.py) (`python -m wakeword --worker`) whenever `WakewordEnabled` is `true` and `.venv` is present (falling back to `InMemoryWakewordWorker` otherwise). It uses `OllamaChatClient` for `/api/chat`, `InMemoryTtsWorker` for TTS calls, and `CrossPlatformWorkerSupervisor` for remaining worker descriptors while full Python speaker/STT/TTS IPC streaming (see [docs/PROTOCOLS.md](docs/PROTOCOLS.md)) is being wired up.
 
 Run via `dotnet run` or publish as NativeAOT:
 
@@ -388,6 +388,7 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `GET /api/state` | Returns the current `BrainStateSnapshot` (mode, detected language, active speaker, last turn info). |
 | `POST /api/mode` | Switches Brain mode. JSON body: `{"mode": "Standby" \| "ActiveListening" \| "Thinking" \| "Speaking" \| "Registering"}` (unrecognized values default to `Standby`). |
 | `POST /api/chat` | Submits a text prompt to `AionaBrainEngine` (requires Ollama at `OllamaBaseUrl`). JSON body: `{"text": "...", "language": "en"}` (`language` optional). |
+| `POST /api/wakeword` | Triggers wakeword activation programmatically (or from remote nodes). Optional JSON body: `{"phrase": "aiona", "modelId": "aiona", "score": 0.95, "trailingUtterance": "Hey Aiona, what time is it?"}`; returns `WakewordActivationResponse` (`state` and optional `turn`). |
 | `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
 | `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`). |
 | `GET /api/workers` | Lists supervised worker statuses (`WorkerHealthStatus`) and platform-specific IPC endpoints. |
@@ -401,6 +402,7 @@ Quick smoke checks against a running `Aiona.Host`:
 curl -s http://127.0.0.1:8765/healthz
 curl -s http://127.0.0.1:8765/api/state
 curl -s -X POST http://127.0.0.1:8765/api/mode -H "Content-Type: application/json" -d '{"mode":"ActiveListening"}'
+curl -s -X POST http://127.0.0.1:8765/api/wakeword -H "Content-Type: application/json" -d '{"phrase":"aiona","score":0.95}'
 curl -s -X POST http://127.0.0.1:8765/api/chat -H "Content-Type: application/json" -d '{"text":"Hello Aiona, what OS are you running on?","language":"en"}'
 curl -N http://127.0.0.1:8765/api/events
 ```

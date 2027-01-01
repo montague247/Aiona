@@ -13,6 +13,8 @@ namespace Aiona.Host;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ModeRequest))]
 [JsonSerializable(typeof(ChatRequest))]
+[JsonSerializable(typeof(WakewordRequest))]
+[JsonSerializable(typeof(WakewordActivationResponse))]
 [JsonSerializable(typeof(MemoryRecallHttpRequest))]
 [JsonSerializable(typeof(HostHealthDto))]
 [JsonSerializable(typeof(BrainStateSnapshot))]

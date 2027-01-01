@@ -8,6 +8,7 @@ namespace Aiona.Workers.Runtime;
 public sealed class CrossPlatformWorkerSupervisor : IWorkerSupervisor
 {
     private readonly PlatformEnvironmentInfo _platform;
+    private readonly object _gate = new();
     private readonly Dictionary<string, WorkerHealthStatus> _statuses = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<WorkerDescriptor> _workers = [];
     private readonly ILogger _log = Log.ForContext<CrossPlatformWorkerSupervisor>();
@@ -19,39 +20,78 @@ public sealed class CrossPlatformWorkerSupervisor : IWorkerSupervisor
 
     public IReadOnlyList<WorkerDescriptor> DiscoverDefaultWorkers(string repoRoot)
     {
-        _workers.Clear();
-        var specs = new (string Name, string Module)[]
+        lock (_gate)
         {
-            ("wakeword", "wakeword"),
-            ("speaker", "speaker"),
-            ("stt", "ui.stt"),
-            ("tts", "tts")
-        };
+            _workers.Clear();
+            var specs = new (string Name, string Module)[]
+            {
+                ("wakeword", "wakeword"),
+                ("speaker", "speaker"),
+                ("stt", "ui.stt"),
+                ("tts", "tts")
+            };
 
-        foreach (var (name, module) in specs)
-        {
-            var descriptor = new WorkerDescriptor(name, module, _platform.CreateWorkerEndpoint(name));
-            _workers.Add(descriptor);
-            _statuses[name] = new WorkerHealthStatus(name, WorkerState.Stopped, descriptor.Endpoint, DateTimeOffset.UtcNow);
+            foreach (var (name, module) in specs)
+            {
+                var descriptor = new WorkerDescriptor(name, module, _platform.CreateWorkerEndpoint(name));
+                _workers.Add(descriptor);
+                if (!_statuses.ContainsKey(name))
+                {
+                    _statuses[name] = new WorkerHealthStatus(name, WorkerState.Stopped, descriptor.Endpoint, DateTimeOffset.UtcNow);
+                }
+            }
+
+            return _workers.ToList();
         }
-
-        return _workers;
     }
 
-    public IReadOnlyList<WorkerHealthStatus> GetStatuses() => _statuses.Values.ToList();
+    public IReadOnlyList<WorkerHealthStatus> GetStatuses()
+    {
+        lock (_gate)
+        {
+            return _statuses.Values.ToList();
+        }
+    }
+
+    public void ReportStatus(string workerName, WorkerState state, string? message = null)
+    {
+        if (string.IsNullOrWhiteSpace(workerName)) return;
+
+        lock (_gate)
+        {
+            var endpoint = _statuses.TryGetValue(workerName, out var existing)
+                ? existing.Endpoint
+                : _platform.CreateWorkerEndpoint(workerName);
+            _statuses[workerName] = new WorkerHealthStatus(
+                workerName,
+                state,
+                endpoint,
+                DateTimeOffset.UtcNow,
+                message);
+        }
+    }
 
     public Task StartAllAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var worker in _workers)
+        List<WorkerDescriptor> snapshot;
+        lock (_gate)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            _statuses[worker.Name] = new WorkerHealthStatus(
-                worker.Name,
-                WorkerState.Healthy,
-                worker.Endpoint,
-                now,
-                $"Prepared ({_platform.Platform}/{_platform.Architecture})");
+            snapshot = _workers.ToList();
+            foreach (var worker in snapshot)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _statuses[worker.Name] = new WorkerHealthStatus(
+                    worker.Name,
+                    WorkerState.Healthy,
+                    worker.Endpoint,
+                    now,
+                    $"Prepared ({_platform.Platform}/{_platform.Architecture})");
+            }
+        }
+
+        foreach (var worker in snapshot)
+        {
             _log.Information("Worker {Worker} ready on endpoint {Endpoint}", worker.Name, worker.Endpoint);
         }
 
@@ -61,9 +101,12 @@ public sealed class CrossPlatformWorkerSupervisor : IWorkerSupervisor
     public Task StopAllAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var worker in _workers)
+        lock (_gate)
         {
-            _statuses[worker.Name] = new WorkerHealthStatus(worker.Name, WorkerState.Stopped, worker.Endpoint, now);
+            foreach (var worker in _workers)
+            {
+                _statuses[worker.Name] = new WorkerHealthStatus(worker.Name, WorkerState.Stopped, worker.Endpoint, now);
+            }
         }
 
         return Task.CompletedTask;

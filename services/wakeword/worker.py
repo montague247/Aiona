@@ -1,0 +1,201 @@
+"""Headless JSON-lines wake-word activation worker for C#/.NET worker supervision."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import queue
+import sys
+import threading
+from typing import Any, Optional
+
+import numpy as np
+import sounddevice as sd
+
+from wakeword.test_model import (
+    CHANNELS,
+    CHUNK_SAMPLES,
+    DEFAULT_DEBOUNCE_SECONDS,
+    DEFAULT_MODELS_DIR,
+    DEFAULT_MODEL_NAME,
+    DEFAULT_THRESHOLD,
+    SAMPLE_RATE,
+    _format_model_name,
+    download_wake_word_models,
+    load_wake_word_model,
+)
+
+
+def emit_event(payload: dict[str, Any]) -> None:
+    """Write one compact JSON event line to stdout for parent process consumption."""
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True) + "\n")
+    sys.stdout.flush()
+
+
+def build_detection_event(
+    model_id: str,
+    phrase: str,
+    score: float,
+    node_id: str = "local",
+    room: str = "default",
+) -> dict[str, Any]:
+    """Create a wakeword activation payload matching Aiona.Workers JSON contracts."""
+    return {
+        "type": "wakeword_detected",
+        "model_id": model_id,
+        "phrase": phrase,
+        "score": round(float(score), 4),
+        "node_id": node_id,
+        "room": room,
+        "detected_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def parse_control_command(line: str) -> Optional[dict[str, Any]]:
+    """Parse a JSON control message received on stdin, ignoring empty or invalid lines."""
+    text = line.strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def resolve_worker_default_model(models_dir: Path = DEFAULT_MODELS_DIR) -> str:
+    """Pick custom 'aiona.onnx' when present in models_dir, otherwise fall back to DEFAULT_MODEL_NAME."""
+    aiona_onnx = models_dir / "aiona.onnx"
+    if aiona_onnx.is_file():
+        return "aiona"
+    return DEFAULT_MODEL_NAME
+
+
+def _start_stdin_reader(
+    cmd_queue: "queue.Queue[dict[str, Any]]",
+    stop_event: threading.Event,
+    exit_on_eof: bool,
+) -> threading.Thread:
+    def _reader() -> None:
+        while not stop_event.is_set():
+            line = sys.stdin.readline()
+            if line == "":
+                if exit_on_eof:
+                    stop_event.set()
+                return
+            cmd = parse_control_command(line)
+            if cmd is not None:
+                cmd_queue.put(cmd)
+
+    thread = threading.Thread(target=_reader, name="wakeword-stdin-reader", daemon=True)
+    thread.start()
+    return thread
+
+
+def run_wakeword_worker(
+    model_spec: Optional[str] = None,
+    models_dir: Path = DEFAULT_MODELS_DIR,
+    threshold: float = DEFAULT_THRESHOLD,
+    debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
+    device: Optional[int | str] = None,
+    node_id: str = "local",
+    room: str = "default",
+    exit_on_stdin_eof: bool = False,
+) -> int:
+    """Stream microphone frames through openWakeWord and emit JSON activation lines on stdout."""
+    active_spec = model_spec or resolve_worker_default_model(models_dir)
+    stop_event = threading.Event()
+    cmd_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+    _start_stdin_reader(cmd_queue, stop_event, exit_on_eof=exit_on_stdin_eof)
+
+    try:
+        paths = download_wake_word_models(active_spec, models_dir)
+        model, model_key = load_wake_word_model(paths)
+        emit_event(
+            {
+                "type": "ready",
+                "model_id": active_spec,
+                "phrase": paths.display_name,
+                "node_id": node_id,
+                "room": room,
+            }
+        )
+
+        with sd.InputStream(
+            samplerate=SAMPLE_RATE,
+            blocksize=CHUNK_SAMPLES,
+            channels=CHANNELS,
+            dtype="int16",
+            device=device,
+        ) as stream:
+            while not stop_event.is_set():
+                while True:
+                    try:
+                        cmd = cmd_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    command_name = str(cmd.get("command") or "").strip().lower()
+                    if command_name == "stop":
+                        stop_event.set()
+                        break
+                    if command_name == "reset":
+                        model.reset()
+                    elif command_name == "load_model":
+                        new_model = str(cmd.get("model") or "").strip()
+                        if new_model:
+                            try:
+                                next_paths = download_wake_word_models(new_model, models_dir)
+                                next_model, next_key = load_wake_word_model(next_paths)
+                                active_spec = new_model
+                                paths = next_paths
+                                model, model_key = next_model, next_key
+                                emit_event(
+                                    {
+                                        "type": "ready",
+                                        "model_id": active_spec,
+                                        "phrase": paths.display_name,
+                                        "node_id": node_id,
+                                        "room": room,
+                                    }
+                                )
+                            except Exception as exc:
+                                emit_event({"type": "error", "message": f"Failed to load model '{new_model}': {exc}"})
+
+                if stop_event.is_set():
+                    break
+
+                frames, overflowed = stream.read(CHUNK_SAMPLES)
+                if overflowed:
+                    print("Warning: audio input buffer overflowed.", file=sys.stderr, flush=True)
+
+                audio_chunk = np.asarray(frames[:, 0], dtype=np.int16)
+                predictions = model.predict(
+                    audio_chunk,
+                    threshold={model_key: threshold},
+                    debounce_time=debounce_seconds,
+                )
+
+                for label, raw_score in predictions.items():
+                    score = float(raw_score)
+                    if score >= threshold:
+                        phrase = paths.display_name if label == model_key else _format_model_name(label)
+                        emit_event(
+                            build_detection_event(
+                                model_id=active_spec,
+                                phrase=phrase,
+                                score=score,
+                                node_id=node_id,
+                                room=room,
+                            )
+                        )
+                        model.reset()
+                        break
+    except KeyboardInterrupt:
+        pass
+    except Exception as exc:
+        emit_event({"type": "error", "message": str(exc)})
+        return 1
+
+    emit_event({"type": "stopped"})
+    return 0
