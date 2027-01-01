@@ -10,7 +10,7 @@ internal sealed class OfflineEchoChatClient : IAionaChatClient
     public Task<LlmCompletionResponse> CompleteAsync(LlmCompletionRequest request, CancellationToken cancellationToken = default)
     {
         var last = request.Messages.LastOrDefault()?.Content ?? string.Empty;
-        var msg = $"Offline Brain Demo aktiv: Verstanden '{last}'.";
+        var msg = $"Offline Brain demo active: received '{last}'.";
         return Task.FromResult(new LlmCompletionResponse(request.ModelId, msg, msg, string.Empty, [], 5));
     }
 

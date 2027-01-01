@@ -14,7 +14,7 @@ internal sealed class FakeStreamingLlm : IAionaChatClient
     {
         CallCount++;
         LastUserMessage = request.Messages.LastOrDefault()?.Content;
-        return Task.FromResult(new LlmCompletionResponse(request.ModelId, "Es wird sonnig.", "Es wird sonnig.", "", [], 10));
+        return Task.FromResult(new LlmCompletionResponse(request.ModelId, "It will be sunny.", "It will be sunny.", "", [], 10));
     }
 
     public async IAsyncEnumerable<LlmStreamChunk> StreamAsync(
@@ -22,8 +22,8 @@ internal sealed class FakeStreamingLlm : IAionaChatClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var r = await CompleteAsync(request, cancellationToken);
-        yield return new LlmStreamChunk("Es wird ", false);
-        yield return new LlmStreamChunk("sonnig.", false);
+        yield return new LlmStreamChunk("It will ", false);
+        yield return new LlmStreamChunk("be sunny.", false);
         yield return new LlmStreamChunk("", true, r);
     }
 }

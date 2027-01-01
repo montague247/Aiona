@@ -100,8 +100,8 @@ public sealed class TargetArchitectureTests
             Assert.Equal(4, sensory.GetRecent(TimeSpan.FromMinutes(1)).Count);
 
             var working = new InMemoryWorkingMemoryStore();
-            working.AppendTurn("s1", new WorkingTurn("user", "Dirk", "de", "Hallo Aiona", DateTimeOffset.UtcNow));
-            Assert.Equal("de", working.GetOrCreateSession("s1").LockedLanguage);
+            working.AppendTurn("s1", new WorkingTurn("user", "Dirk", "en", "Hello Aiona", DateTimeOffset.UtcNow));
+            Assert.Equal("en", working.GetOrCreateSession("s1").LockedLanguage);
 
             var dirk = new SpeakerIdentity("dirk", "Dirk", 0.86, 0.14, SpeakerTrustLevel.Verified, DateTimeOffset.UtcNow);
             var guest = SpeakerIdentity.AnonymousGuest();
@@ -215,21 +215,21 @@ public sealed class TargetArchitectureTests
             Assert.Equal(0, llm.CallCount);
 
             var dirk = new SpeakerIdentity("dirk", "Dirk", 0.85, 0.1, SpeakerTrustLevel.Verified, DateTimeOffset.UtcNow);
-            var resp = await brain.HandleWakewordAsync("aiona", "aiona", 0.95, trailingUtterance: "Hey Aiona, wie wird das Wetter morgen?", speaker: dirk);
+            var resp = await brain.HandleWakewordAsync("aiona", "aiona", 0.95, trailingUtterance: "Hey Aiona, how is the weather tomorrow?", speaker: dirk);
             Assert.NotNull(resp);
-            Assert.Equal("de", resp!.Language);
+            Assert.Equal("en", resp!.Language);
             Assert.Equal(1, llm.CallCount);
             Assert.DoesNotContain("Aiona", llm.LastUserMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
             var timedOut = await brain.CheckInactivityTimeoutAsync(DateTimeOffset.UtcNow.AddSeconds(65));
             Assert.True(timedOut);
             Assert.Equal(BrainMode.Standby, brain.GetSnapshot().Mode);
-            var archived = await ep.SearchAsync("Wetter", dirk, limit: 5);
+            var archived = await ep.SearchAsync("weather", dirk, limit: 5);
             Assert.NotEmpty(archived);
 
-            var (speakable, thinking) = OllamaChatClient.SplitThinking("<think>hidden reasoning</think>Hallo **Welt**!", stripThinking: true);
+            var (speakable, thinking) = OllamaChatClient.SplitThinking("<think>hidden reasoning</think>Hello **World**!", stripThinking: true);
             Assert.Equal("hidden reasoning", thinking);
-            Assert.Equal("Hallo Welt !", speakable);
+            Assert.Equal("Hello World !", speakable);
         }
         finally
         {
@@ -242,7 +242,7 @@ public sealed class TargetArchitectureTests
     {
         static async IAsyncEnumerable<string> Tokens([EnumeratorCancellation] CancellationToken ct = default)
         {
-            string[] pieces = ["Hallo ", "Dirk. ", "Wie ", "geht ", "es ", "dir? ", "Alles klar"];
+            string[] pieces = ["Hello ", "Dirk. ", "How ", "are ", "you? ", "All good"];
             foreach (var p in pieces)
             {
                 await Task.Yield();
@@ -256,7 +256,7 @@ public sealed class TargetArchitectureTests
             sentences.Add(s);
         }
 
-        Assert.Equal(["Hallo Dirk.", "Wie geht es dir?", "Alles klar"], sentences);
+        Assert.Equal(["Hello Dirk.", "How are you?", "All good"], sentences);
     }
 
     [Fact]

@@ -923,7 +923,7 @@ class AionaMainWindow(QtWidgets.QMainWindow):
         layout.addLayout(head)
 
         speak_row = QtWidgets.QHBoxLayout()
-        self._tts_input = QtWidgets.QLineEdit("Hallo, ich bin Aiona. Die Sprachausgabe funktioniert einwandfrei.")
+        self._tts_input = QtWidgets.QLineEdit("Hello, I am Aiona. Speech output is working cleanly.")
         self._tts_input.returnPressed.connect(self._on_tts_speak)
         speak_btn = QtWidgets.QPushButton("Speak")
         speak_btn.setObjectName("SecondaryBtn")

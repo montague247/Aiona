@@ -124,7 +124,7 @@ public static class Program
             new InMemoryTtsWorker());
 
         var speaker = new SpeakerIdentity("dirk", "Dirk", 0.84, 0.12, SpeakerTrustLevel.Verified, DateTimeOffset.UtcNow);
-        var reply = await brain.HandleWakewordAsync("aiona", "aiona", 0.95, trailingUtterance: "Hey Aiona, wie ist das Wetter heute?", speaker: speaker);
+        var reply = await brain.HandleWakewordAsync("aiona", "aiona", 0.95, trailingUtterance: "Hey Aiona, how is the weather today?", speaker: speaker);
         Log.Information("Demo reply ({Language}, {DurationMs}ms): {Reply}", reply?.Language, reply?.DurationMs, reply?.ReplyText);
         await brain.SetModeAsync(BrainMode.Standby, "demo finished");
         return 0;

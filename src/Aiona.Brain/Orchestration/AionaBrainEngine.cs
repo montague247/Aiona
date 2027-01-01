@@ -349,14 +349,14 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
     public static string DetectLanguage(string text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return "de";
+        if (string.IsNullOrWhiteSpace(text)) return "en";
         var lower = text.ToLowerInvariant();
         if (lower.Any(c => c is 'ä' or 'ö' or 'ü' or 'ß')) return "de";
         string[] deMarkers = ["ich", "wie", "ist", "das", "der", "die", "und", "bitte", "hallo", "guten", "kannst", "mir", "heute", "morgen"];
         string[] enMarkers = ["the", "is", "are", "what", "how", "please", "hello", "good", "can", "you", "today", "tomorrow", "weather", "with"];
         var deScore = deMarkers.Count(w => Regex.IsMatch(lower, $@"\b{w}\b"));
         var enScore = enMarkers.Count(w => Regex.IsMatch(lower, $@"\b{w}\b"));
-        return enScore > deScore ? "en" : "de";
+        return deScore > enScore ? "de" : "en";
     }
 
     private string BuildSystemPrompt(TurnContext turn, MemoryRecallResult recall, IReadOnlyList<ToolDescriptor> tools)
