@@ -70,12 +70,38 @@ public static class Program
             builder.Services.AddSingleton<ILlmRouter, RegistryLlmRouter>();
 
             builder.Services.AddSingleton<IToolPolicyEvaluator, SpeakerToolPolicyEvaluator>();
+            var hostPlatform = PlatformEnvironmentInfo.Detect();
+            var hostPythonPath = Path.Combine(repoRoot, hostPlatform.DefaultWorkerPythonRelativePath);
+            var speakerServiceDir = Path.Combine(repoRoot, "services", "speaker");
+            if (File.Exists(hostPythonPath) && Directory.Exists(speakerServiceDir))
+            {
+                builder.Services.AddSingleton<ISpeakerEnrollmentExecutor>(sp =>
+                    new PythonSpeakerEnrollmentExecutor(
+                        repoRoot,
+                        hostPythonPath,
+                        onProfilesChanged: () =>
+                        {
+                            if (sp.GetService<IWakewordWorker>() is PythonWakewordWorker pyWake)
+                            {
+                                _ = pyWake.ReloadSpeakerProfilesAsync();
+                            }
+                        }));
+            }
+
             builder.Services.AddSingleton<IToolRegistry>(sp =>
             {
                 var reg = new AionaToolRegistry(sp.GetRequiredService<IToolPolicyEvaluator>());
                 reg.Register(new SystemDiagnosticsTool());
                 reg.Register(new ForgetRecentMemoriesTool(sp.GetRequiredService<IEpisodicMemoryStore>()));
                 reg.Register(new ScheduleReminderTool(sp.GetRequiredService<IProspectiveMemoryStore>()));
+                var profilesPath = Path.Combine(repoRoot, "models", "speaker", "profiles.json");
+                var recordingsDir = Path.Combine(repoRoot, "models", "speaker", "recordings");
+                reg.Register(new RegisterSpeakerTool(
+                    new RegisterSpeakerToolOptions(
+                        ProfilesPath: profilesPath,
+                        RecordingsDirectory: recordingsDir,
+                        DefaultLanguage: "en"),
+                    sp.GetService<ISpeakerEnrollmentExecutor>()));
                 return reg;
             });
 
@@ -201,6 +227,29 @@ public static class Program
                     speaker: speaker,
                     cancellationToken: ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
+            });
+            app.MapPost("/api/speaker/register", async (
+                SpeakerRegisterHttpRequest? req,
+                IAionaBrain brain,
+                IToolRegistry tools,
+                CancellationToken ct) =>
+            {
+                var snapshot = brain.GetSnapshot();
+                var payload = new SpeakerRegisterHttpRequest(
+                    Name: req?.Name,
+                    SpeakerId: req?.SpeakerId,
+                    Language: string.IsNullOrWhiteSpace(req?.Language) ? "en" : req.Language,
+                    AudioFiles: req?.AudioFiles,
+                    CaptureLive: req?.CaptureLive ?? false,
+                    Samples: req?.Samples);
+                var argsJson = JsonSerializer.Serialize(payload, AionaHostJsonContext.Default.SpeakerRegisterHttpRequest);
+                var ctx = new ToolExecutionContext(
+                    TurnId: $"reg_{Guid.NewGuid().ToString("N")[..8]}",
+                    SessionId: "api",
+                    Room: options.Room,
+                    Speaker: snapshot.CurrentSpeaker);
+                var result = await tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, ct);
+                return Results.Ok(result);
             });
             app.MapPost("/api/speaker/reload", async (IWakewordWorker wakeword, CancellationToken ct) =>
             {

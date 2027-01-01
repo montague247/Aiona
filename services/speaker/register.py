@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -34,6 +35,8 @@ from speaker.common import (
     ensure_vad_model,
     extract_voiced_audio,
     format_stored_path,
+    generate_unique_speaker_id,
+    get_speaker_id,
     load_profiles,
     load_wav_16k_mono,
     parse_device_arg,
@@ -42,7 +45,6 @@ from speaker.common import (
     resolve_stored_path,
     save_profiles,
     save_wav_16k_mono,
-    slugify_speaker_name,
     upsert_model_embeddings,
     utc_now_iso,
 )
@@ -72,14 +74,38 @@ PROMPTS_DE = [
     "Wenn ich in meiner normalen Alltagssprache spreche, erkennt mich das System besonders gut.",
 ]
 
+PROMPTS_FR = [
+    "Bonjour Aiona, je calibre aujourd'hui mon profil vocal pour une reconnaissance fiable.",
+    "Règle un minuteur pour demain matin à neuf heures et vérifie la météo du jour.",
+]
+
+PROMPTS_ES = [
+    "Hola Aiona, hoy estoy calibrando mi perfil de voz para una identificación precisa.",
+    "Por favor pon una alarma para mañana a las nueve y revisa el clima de hoy.",
+]
+
+_LANGUAGE_PROMPTS: dict[str, list[str]] = {
+    "en": PROMPTS_EN,
+    "de": PROMPTS_DE,
+    "fr": PROMPTS_FR,
+    "es": PROMPTS_ES,
+}
+
+_ASK_NAME_PROMPTS: dict[str, str] = {
+    "en": "Enter speaker name to register (e.g. Dirk): ",
+    "de": "Bitte gib den Sprechernamen für die Registrierung ein (z. B. Dirk): ",
+    "fr": "Entrez le nom du locuteur à enregistrer (ex. Dirk) : ",
+    "es": "Introduce el nombre del hablante a registrar (ej. Dirk): ",
+    "mixed": "Enter speaker name / Sprechername (e.g. Dirk): ",
+}
+
 
 def _select_prompts(language: str, count: int) -> list[str]:
-    if language == "en":
-        pool = PROMPTS_EN
-    elif language == "de":
-        pool = PROMPTS_DE
+    norm = (language or "mixed").strip().lower()
+    if norm in _LANGUAGE_PROMPTS:
+        pool = _LANGUAGE_PROMPTS[norm]
     else:
-        pool: list[str] = []
+        pool = []
         for idx in range(max(len(PROMPTS_EN), len(PROMPTS_DE))):
             if idx < len(PROMPTS_DE):
                 pool.append(PROMPTS_DE[idx])
@@ -200,13 +226,14 @@ def _list_registered_speakers(profiles_path: Path, model_id: str) -> int:
 
     print(f"Registered speakers in {profiles_path}:", flush=True)
     for name, entry in sorted(speakers.items()):
+        speaker_id = get_speaker_id(entry, name)
         samples = entry.get("samples", [])
         total_dur = sum(float(s.get("duration_sec", 0.0)) for s in samples)
         emb_models = list((entry.get("embeddings") or {}).keys())
         model_status = "ready" if model_id in emb_models else "needs recompute"
         models_str = ", ".join(emb_models) if emb_models else "none"
         print(
-            f"  - {name}: {len(samples)} sample(s), {total_dur:.1f}s total | "
+            f"  - {name} (id={speaker_id}): {len(samples)} sample(s), {total_dur:.1f}s total | "
             f"models=[{models_str}] ({model_id}: {model_status})",
             flush=True,
         )
@@ -314,17 +341,38 @@ def _save_speaker_enrollment(
     vad_model_path: Path,
     captured_clips: list[np.ndarray],
     save_audio: bool,
-) -> None:
+    requested_speaker_id: Optional[str] = None,
+    language: str = "mixed",
+    emit_json: bool = False,
+) -> dict[str, Any]:
     """Persist captured voiced audio clips and computed embeddings into profiles_data."""
     speakers = profiles_data.setdefault("speakers", {})
     now = utc_now_iso()
-    slug = slugify_speaker_name(speaker_name)
-    speaker_rec_dir = recordings_dir / slug
 
     if mode == "replace" or speaker_name not in speakers:
-        if mode == "replace" and speaker_rec_dir.is_dir():
+        if mode == "replace" and speaker_name in speakers:
+            prev_id = get_speaker_id(speakers[speaker_name], speaker_name)
+            prev_dir = recordings_dir / prev_id
+            if prev_dir.is_dir():
+                shutil.rmtree(prev_dir)
+            resolved_id = (
+                generate_unique_speaker_id(
+                    speaker_name,
+                    {"speakers": {k: v for k, v in speakers.items() if k != speaker_name}},
+                    preferred_id=requested_speaker_id,
+                )
+                if requested_speaker_id
+                else prev_id
+            )
+        else:
+            resolved_id = generate_unique_speaker_id(speaker_name, profiles_data, preferred_id=requested_speaker_id)
+
+        speaker_rec_dir = recordings_dir / resolved_id
+        if speaker_rec_dir.is_dir():
             shutil.rmtree(speaker_rec_dir)
         entry: dict[str, Any] = {
+            "speaker_id": resolved_id,
+            "language": language,
             "created_at": now,
             "updated_at": now,
             "samples": [],
@@ -333,7 +381,10 @@ def _save_speaker_enrollment(
         start_index = 1
     else:
         entry = speakers[speaker_name]
+        resolved_id = entry.setdefault("speaker_id", get_speaker_id(entry, speaker_name))
+        entry["language"] = language
         entry["updated_at"] = now
+        speaker_rec_dir = recordings_dir / resolved_id
         existing_samples = entry.setdefault("samples", [])
         start_index = len(existing_samples) + 1
 
@@ -379,14 +430,31 @@ def _save_speaker_enrollment(
 
     consistency_scores = [cosine_similarity(v, centroid) for v in all_vectors]
     avg_consistency = float(np.mean(consistency_scores)) if consistency_scores else 1.0
-    print("\n=== Registration Complete ===", flush=True)
-    print(f"Speaker:          {speaker_name}", flush=True)
-    print(f"Model:            {model_id} (dim={extractor.dim})", flush=True)
-    print(f"Total samples:    {len(all_vectors)}", flush=True)
-    print(f"Profile tightness:{avg_consistency: .3f} (mean sample-to-centroid cosine)", flush=True)
-    print(f"Profiles file:    {profiles_path}", flush=True)
-    if save_audio:
-        print(f"Saved recordings: {speaker_rec_dir}", flush=True)
+    result_payload = {
+        "status": "registered",
+        "speaker_id": resolved_id,
+        "name": speaker_name,
+        "language": language,
+        "model_id": model_id,
+        "samples": len(all_vectors),
+        "consistency": round(avg_consistency, 4),
+        "profiles_path": str(profiles_path),
+    }
+
+    if emit_json:
+        print(json.dumps(result_payload, ensure_ascii=True), flush=True)
+    else:
+        print("\n=== Registration Complete ===", flush=True)
+        print(f"Speaker:          {speaker_name}", flush=True)
+        print(f"Speaker ID:       {resolved_id}", flush=True)
+        print(f"Language:         {language}", flush=True)
+        print(f"Model:            {model_id} (dim={extractor.dim})", flush=True)
+        print(f"Total samples:    {len(all_vectors)}", flush=True)
+        print(f"Profile tightness:{avg_consistency: .3f} (mean sample-to-centroid cosine)", flush=True)
+        print(f"Profiles file:    {profiles_path}", flush=True)
+        if save_audio:
+            print(f"Saved recordings: {speaker_rec_dir}", flush=True)
+    return result_payload
 
 
 def _prompt_speaker_name(
@@ -394,9 +462,11 @@ def _prompt_speaker_name(
     profiles_data: dict[str, Any],
     replace_flag: bool,
     append_flag: bool,
+    language: str = "mixed",
 ) -> Optional[tuple[str, str]]:
     """Resolve speaker name and collision handling mode ('new', 'append', or 'replace')."""
     speakers = profiles_data.get("speakers", {})
+    ask_prompt = _ASK_NAME_PROMPTS.get(language, _ASK_NAME_PROMPTS["en"])
 
     while True:
         if requested_name is not None:
@@ -404,7 +474,7 @@ def _prompt_speaker_name(
             requested_name = None
         else:
             try:
-                name = input("Enter speaker name to register (e.g. Dirk): ").strip()
+                name = input(ask_prompt).strip()
             except EOFError:
                 return None
 
@@ -625,9 +695,19 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--language",
-        choices=("mixed", "de", "en"),
+        choices=("mixed", "de", "en", "fr", "es"),
         default="mixed",
-        help="Prompt language for guided speech samples (default: mixed).",
+        help="Prompt language for guided speech samples and prompts (default: mixed).",
+    )
+    parser.add_argument(
+        "--speaker-id",
+        default=None,
+        help="Explicit unique speaker_id (auto-generated if omitted).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit final registration summary as JSON for programmatic callers.",
     )
     parser.add_argument(
         "--device",
@@ -723,7 +803,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             flush=True,
         )
 
-        resolved = _prompt_speaker_name(args.name, profiles_data, args.replace, args.append)
+        resolved = _prompt_speaker_name(
+            args.name,
+            profiles_data,
+            args.replace,
+            args.append,
+            language=args.language,
+        )
         if resolved is None:
             print("Registration cancelled.", flush=True)
             return 0
@@ -763,6 +849,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             vad_model_path=vad_path,
             captured_clips=captured_clips,
             save_audio=not args.no_save_audio,
+            requested_speaker_id=args.speaker_id,
+            language=args.language,
+            emit_json=args.json,
         )
     except (ValueError, FileNotFoundError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

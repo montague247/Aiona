@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Aiona.Core\Aiona.Core.csproj" />
+    <ProjectReference Include="..\Aiona.Tools\Aiona.Tools.csproj" />
     <ProjectReference Include="..\..\Charon\src\Charon.Hosting\Charon.Hosting.csproj" />
   </ItemGroup>
 </Project>

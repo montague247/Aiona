@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, Optional
+import uuid
 import wave
 
 import numpy as np
@@ -103,6 +104,48 @@ def slugify_speaker_name(name: str) -> str:
     """Convert a speaker display name into a filesystem-safe slug."""
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", name.strip().lower()).strip("_")
     return slug or "speaker"
+
+
+def get_speaker_id(entry: Optional[dict[str, Any]], fallback_name: str) -> str:
+    """Return the persisted unique speaker_id or derive a deterministic fallback slug."""
+    if isinstance(entry, dict):
+        raw = str(entry.get("speaker_id") or "").strip()
+        if raw:
+            return raw
+    return slugify_speaker_name(fallback_name)
+
+
+def build_speaker_id_map(profiles_data: dict[str, Any]) -> dict[str, str]:
+    """Return {speaker_name: speaker_id} for all speakers in profiles_data."""
+    speakers = profiles_data.get("speakers", {})
+    return {
+        name: get_speaker_id(entry, name)
+        for name, entry in speakers.items()
+    }
+
+
+def generate_unique_speaker_id(
+    name: str,
+    profiles_data: dict[str, Any],
+    preferred_id: Optional[str] = None,
+) -> str:
+    """Generate or validate a unique speaker_id across all entries in profiles_data."""
+    existing_ids = {
+        get_speaker_id(entry, spk_name).lower()
+        for spk_name, entry in profiles_data.get("speakers", {}).items()
+    }
+
+    if preferred_id is not None and preferred_id.strip():
+        candidate = slugify_speaker_name(preferred_id)
+        if candidate.lower() in existing_ids:
+            raise ValueError(f"Speaker ID '{candidate}' is already registered.")
+        return candidate
+
+    base_slug = slugify_speaker_name(name)
+    while True:
+        candidate = f"spk_{base_slug}_{uuid.uuid4().hex[:6]}"
+        if candidate.lower() not in existing_ids:
+            return candidate
 
 
 def parse_device_arg(device: Optional[str | int]) -> Optional[int | str]:

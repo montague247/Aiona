@@ -20,6 +20,7 @@ from speaker.common import (
     DEFAULT_VAD_THRESHOLD,
     SAMPLE_RATE,
     VAD_WINDOW_SAMPLES,
+    build_speaker_id_map,
     build_speaker_manager,
     create_extractor,
     ensure_speaker_model,
@@ -132,14 +133,22 @@ def identify_speaker_from_wakeword_pcm(
     )
 
 
-def to_wakeword_speaker_match(result: Optional[IdentificationResult]) -> Optional[WakewordSpeakerMatch]:
+def to_wakeword_speaker_match(
+    result: Optional[IdentificationResult],
+    speaker_ids_by_name: Optional[dict[str, str]] = None,
+) -> Optional[WakewordSpeakerMatch]:
     """Convert an IdentificationResult into a normalized wake-word identity payload."""
     if result is None:
         return None
 
     if result.matched and result.speaker:
+        resolved_id = (
+            speaker_ids_by_name.get(result.speaker)
+            if speaker_ids_by_name is not None
+            else None
+        ) or slugify_speaker_name(result.speaker)
         return WakewordSpeakerMatch(
-            speaker_id=slugify_speaker_name(result.speaker),
+            speaker_id=resolved_id,
             speaker_name=result.speaker,
             confidence=float(result.best_score),
             margin=float(result.margin),
@@ -185,6 +194,7 @@ class WakewordSpeakerIdentifier:
         self._resolved_model_id: Optional[str] = None
         self._extractor: Optional[sherpa_onnx.SpeakerEmbeddingExtractor] = None
         self._manager: Optional[sherpa_onnx.SpeakerEmbeddingManager] = None
+        self._speaker_ids_by_name: dict[str, str] = {}
         self._vad_path: Optional[Path] = None
         self._last_profiles_mtime_ns: Optional[int] = None
         self._warned_unavailable = False
@@ -239,6 +249,7 @@ class WakewordSpeakerIdentifier:
                     vad_model_path=self._vad_path,
                 )
                 self._manager = manager
+                self._speaker_ids_by_name = build_speaker_id_map(profiles_data)
                 self._last_profiles_mtime_ns = mtime_ns
                 self._warned_unavailable = False
                 return manager.num_speakers > 0
@@ -262,6 +273,7 @@ class WakewordSpeakerIdentifier:
             extractor = self._extractor
             manager = self._manager
             vad_path = self._vad_path
+            id_map = dict(self._speaker_ids_by_name)
 
         result = identify_speaker_from_wakeword_pcm(
             pcm16,
@@ -271,4 +283,4 @@ class WakewordSpeakerIdentifier:
             threshold=self._threshold,
             min_margin=self._min_margin,
         )
-        return to_wakeword_speaker_match(result)
+        return to_wakeword_speaker_match(result, id_map)

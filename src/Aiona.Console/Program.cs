@@ -111,6 +111,7 @@ public static class Program
         var consolidator = new SessionMemoryConsolidator(working, episodic);
         var tools = new AionaToolRegistry(new SpeakerToolPolicyEvaluator());
         tools.Register(new SystemDiagnosticsTool());
+        tools.Register(new RegisterSpeakerTool());
 
         await using var brain = new AionaBrainEngine(
             new BrainOptions(),
