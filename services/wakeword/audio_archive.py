@@ -106,31 +106,36 @@ def _compute_level_stats(pcm16: np.ndarray) -> tuple[float, float]:
     return rms_db, peak_db
 
 
-def archive_wakeword_match(
+def _write_archived_match(
     pcm16: np.ndarray,
     *,
-    archive_dir: Path = DEFAULT_ARCHIVE_DIR,
+    archive_dir: Path,
+    subdir: str,
+    id_prefix: str,
+    kind: str,
     model_id: str,
     phrase: str,
     score: float,
     threshold: float,
     debounce_seconds: float,
-    node_id: str = "local",
-    room: str = "default",
-    source: str = "wakeword_worker",
-    sample_rate: int = 16_000,
-    channels: int = 1,
-    speaker_id: Optional[str] = None,
+    node_id: str,
+    room: str,
+    source: str,
+    sample_rate: int,
+    channels: int,
+    speaker_id: Optional[str],
+    transcript: Optional[str] = None,
+    language: Optional[str] = None,
     extra: Optional[dict[str, Any]] = None,
     captured_at_utc: Optional[datetime] = None,
 ) -> ArchivedWakewordMatch:
-    """Persist matched wake-word PCM16 WAV and JSON metadata under <archive_dir>/wakeword/<date>/."""
+    """Persist PCM16 WAV audio and JSON metadata sidecar under <archive_dir>/<subdir>/<date>/."""
     audio = np.asarray(pcm16, dtype=np.int16).reshape(-1)
     timestamp = captured_at_utc or datetime.now(timezone.utc)
-    day_dir = Path(archive_dir) / "wakeword" / timestamp.strftime("%Y-%m-%d")
+    day_dir = Path(archive_dir) / subdir / timestamp.strftime("%Y-%m-%d")
     day_dir.mkdir(parents=True, exist_ok=True)
 
-    event_id = f"ww_{timestamp.strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
+    event_id = f"{id_prefix}_{timestamp.strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
     wav_path = day_dir / f"{event_id}.wav"
     metadata_path = day_dir / f"{event_id}.json"
 
@@ -145,7 +150,7 @@ def archive_wakeword_match(
 
     metadata: dict[str, Any] = {
         "event_id": event_id,
-        "kind": "wakeword",
+        "kind": kind,
         "captured_at_utc": timestamp.isoformat(),
         "model_id": model_id,
         "phrase": phrase,
@@ -166,6 +171,10 @@ def archive_wakeword_match(
         "peak_dbfs": peak_db,
         "speaker_id": speaker_id,
     }
+    if transcript is not None:
+        metadata["transcript"] = transcript
+    if language is not None:
+        metadata["language"] = language
     if extra:
         metadata["extra"] = extra
 
@@ -175,4 +184,95 @@ def archive_wakeword_match(
         wav_path=wav_path,
         metadata_path=metadata_path,
         metadata=metadata,
+    )
+
+
+def archive_wakeword_match(
+    pcm16: np.ndarray,
+    *,
+    archive_dir: Path = DEFAULT_ARCHIVE_DIR,
+    model_id: str,
+    phrase: str,
+    score: float,
+    threshold: float,
+    debounce_seconds: float,
+    node_id: str = "local",
+    room: str = "default",
+    source: str = "wakeword_worker",
+    sample_rate: int = 16_000,
+    channels: int = 1,
+    speaker_id: Optional[str] = None,
+    extra: Optional[dict[str, Any]] = None,
+    captured_at_utc: Optional[datetime] = None,
+) -> ArchivedWakewordMatch:
+    """Persist matched wake-word PCM16 WAV and JSON metadata under <archive_dir>/wakeword/<date>/."""
+    return _write_archived_match(
+        pcm16,
+        archive_dir=archive_dir,
+        subdir="wakeword",
+        id_prefix="ww",
+        kind="wakeword",
+        model_id=model_id,
+        phrase=phrase,
+        score=score,
+        threshold=threshold,
+        debounce_seconds=debounce_seconds,
+        node_id=node_id,
+        room=room,
+        source=source,
+        sample_rate=sample_rate,
+        channels=channels,
+        speaker_id=speaker_id,
+        extra=extra,
+        captured_at_utc=captured_at_utc,
+    )
+
+
+def archive_utterance_match(
+    samples: np.ndarray,
+    *,
+    archive_dir: Path = DEFAULT_ARCHIVE_DIR,
+    model_id: str,
+    transcript: str,
+    language: str,
+    score: float = 1.0,
+    threshold: float = 0.0,
+    debounce_seconds: float = 0.0,
+    node_id: str = "local",
+    room: str = "default",
+    source: str = "stt_worker",
+    sample_rate: int = 16_000,
+    channels: int = 1,
+    speaker_id: Optional[str] = None,
+    extra: Optional[dict[str, Any]] = None,
+    captured_at_utc: Optional[datetime] = None,
+) -> ArchivedWakewordMatch:
+    """Persist spoken utterance PCM16 WAV and STT metadata under <archive_dir>/utterances/<date>/."""
+    arr = np.asarray(samples)
+    if np.issubdtype(arr.dtype, np.floating):
+        pcm16 = np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    else:
+        pcm16 = np.asarray(arr, dtype=np.int16)
+
+    return _write_archived_match(
+        pcm16,
+        archive_dir=archive_dir,
+        subdir="utterances",
+        id_prefix="utt",
+        kind="utterance",
+        model_id=model_id,
+        phrase=transcript,
+        score=score,
+        threshold=threshold,
+        debounce_seconds=debounce_seconds,
+        node_id=node_id,
+        room=room,
+        source=source,
+        sample_rate=sample_rate,
+        channels=channels,
+        speaker_id=speaker_id,
+        transcript=transcript,
+        language=language,
+        extra=extra,
+        captured_at_utc=captured_at_utc,
     )

@@ -414,6 +414,62 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=0.03,
         help="Minimum similarity margin between top-1 and top-2 speakers (default: 0.03)",
     )
+    parser.add_argument(
+        "--continuous-stt",
+        action="store_true",
+        help="Keep listening continuously after wake-word detection for VAD + Speaker ID + Whisper STT",
+    )
+    parser.add_argument(
+        "--stt-model",
+        default="whisper-base",
+        help="sherpa-onnx Whisper STT model ID (default: whisper-base)",
+    )
+    parser.add_argument(
+        "--stt-models-dir",
+        type=Path,
+        default=REPO_ROOT / "models" / "stt",
+        help="Directory for downloaded STT models",
+    )
+    parser.add_argument(
+        "--stt-language-candidates",
+        default="de,en",
+        help="Comma-separated Whisper candidate languages (default: de,en)",
+    )
+    parser.add_argument(
+        "--vad-threshold",
+        type=float,
+        default=0.5,
+        help="Silero VAD speech detection threshold (default: 0.5)",
+    )
+    parser.add_argument(
+        "--min-speech-seconds",
+        type=float,
+        default=0.45,
+        help="Minimum speech segment duration for STT (default: 0.45)",
+    )
+    parser.add_argument(
+        "--min-silence-seconds",
+        type=float,
+        default=0.7,
+        help="Trailing silence duration ending an utterance (default: 0.7)",
+    )
+    parser.add_argument(
+        "--max-utterance-seconds",
+        type=float,
+        default=20.0,
+        help="Maximum utterance length before forced segmentation (default: 20.0)",
+    )
+    parser.add_argument(
+        "--no-archive-utterances",
+        action="store_true",
+        help="Disable archiving active-listening STT utterances while keeping wake-word match archiving",
+    )
+    parser.add_argument(
+        "--inactivity-timeout",
+        type=float,
+        default=60.0,
+        help="Seconds of silence before returning from active listening to wake-word standby (default: 60.0)",
+    )
     return parser.parse_args(argv)
 
 
@@ -454,6 +510,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             speaker_profiles_path=args.speaker_profiles,
             speaker_threshold=args.speaker_threshold,
             speaker_min_margin=args.speaker_min_margin,
+            continuous_stt=args.continuous_stt,
+            stt_model=args.stt_model,
+            stt_models_dir=args.stt_models_dir,
+            stt_language_candidates=args.stt_language_candidates,
+            vad_threshold=args.vad_threshold,
+            min_speech_seconds=args.min_speech_seconds,
+            min_silence_seconds=args.min_silence_seconds,
+            max_utterance_seconds=args.max_utterance_seconds,
+            archive_utterances=not args.no_archive_utterances,
+            inactivity_timeout_seconds=args.inactivity_timeout,
         )
 
     try:

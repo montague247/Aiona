@@ -8,4 +8,5 @@ public sealed record AudioArchiveStatus(
     bool CaptureWakewordMatches,
     double WakewordPreRollSeconds,
     int EntryCount,
-    long TotalBytes);
+    long TotalBytes,
+    bool CaptureUtterances = true);

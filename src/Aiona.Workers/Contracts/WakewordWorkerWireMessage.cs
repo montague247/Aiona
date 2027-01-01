@@ -17,4 +17,10 @@ public sealed record WakewordWorkerWireMessage(
     [property: JsonPropertyName("speaker_confidence")] double? SpeakerConfidence = null,
     [property: JsonPropertyName("speaker_margin")] double? SpeakerMargin = null,
     [property: JsonPropertyName("speaker_verified")] bool? SpeakerVerified = null,
+    [property: JsonPropertyName("text")] string? Text = null,
+    [property: JsonPropertyName("detected_language")] string? DetectedLanguage = null,
+    [property: JsonPropertyName("duration_ms")] long? DurationMs = null,
+    [property: JsonPropertyName("inference_ms")] long? InferenceMs = null,
+    [property: JsonPropertyName("mode")] string? Mode = null,
+    [property: JsonPropertyName("reason")] string? Reason = null,
     [property: JsonPropertyName("message")] string? Message = null);

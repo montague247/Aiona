@@ -5,7 +5,7 @@ using Aiona.Workers.Json;
 
 namespace Aiona.Workers.Runtime;
 
-/// <summary>Parses JSON-lines messages emitted by the Python wakeword worker in an AOT-safe way.</summary>
+/// <summary>Parses JSON-lines messages emitted by the Python wakeword/STT voice worker in an AOT-safe way.</summary>
 public static class WakewordWorkerProtocolParser
 {
     public static WakewordWorkerWireMessage? TryParseLine(string? line)
@@ -51,20 +51,6 @@ public static class WakewordWorkerProtocolParser
         var room = string.IsNullOrWhiteSpace(message.Room) ? fallbackRoom : message.Room;
         var detectedAt = message.DetectedAtUtc ?? DateTimeOffset.UtcNow;
 
-        SpeakerIdentity? speaker = null;
-        if (!string.IsNullOrWhiteSpace(message.SpeakerId))
-        {
-            var isVerified = message.SpeakerVerified ?? false;
-            var displayName = string.IsNullOrWhiteSpace(message.SpeakerName) ? message.SpeakerId : message.SpeakerName;
-            speaker = new SpeakerIdentity(
-                SpeakerId: message.SpeakerId,
-                DisplayName: displayName,
-                Confidence: message.SpeakerConfidence ?? 0.0,
-                Margin: message.SpeakerMargin ?? 0.0,
-                TrustLevel: isVerified ? SpeakerTrustLevel.Verified : SpeakerTrustLevel.Guest,
-                IdentifiedAtUtc: detectedAt);
-        }
-
         detection = new WakewordDetectionEvent(
             modelId,
             phrase,
@@ -74,7 +60,87 @@ public static class WakewordWorkerProtocolParser
             detectedAt,
             message.AudioArchivePath,
             message.MetadataArchivePath,
-            speaker);
+            BuildSpeakerIdentity(message, detectedAt));
         return true;
+    }
+
+    public static bool TryToVoiceEvent(
+        WakewordWorkerWireMessage? message,
+        string fallbackModelId,
+        string fallbackNodeId,
+        string fallbackRoom,
+        out VoiceListenerEvent? voiceEvent)
+    {
+        if (message is null)
+        {
+            voiceEvent = null;
+            return false;
+        }
+
+        if (TryToDetectionEvent(message, fallbackModelId, fallbackNodeId, fallbackRoom, out var detection)
+            && detection is not null)
+        {
+            voiceEvent = new VoiceListenerEvent(VoiceListenerEventKind.WakewordDetected, detection.DetectedAtUtc, Wakeword: detection);
+            return true;
+        }
+
+        var timestamp = message.DetectedAtUtc ?? DateTimeOffset.UtcNow;
+        var nodeId = string.IsNullOrWhiteSpace(message.NodeId) ? fallbackNodeId : message.NodeId;
+        var room = string.IsNullOrWhiteSpace(message.Room) ? fallbackRoom : message.Room;
+
+        if (string.Equals(message.Type, "stt_transcript", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(message.Text))
+        {
+            var transcript = new SttTranscriptEvent(
+                Text: message.Text.Trim(),
+                DetectedLanguage: string.IsNullOrWhiteSpace(message.DetectedLanguage) ? "en" : message.DetectedLanguage.Trim().ToLowerInvariant(),
+                DurationMs: message.DurationMs ?? 0,
+                InferenceMs: message.InferenceMs ?? 0,
+                NodeId: nodeId,
+                Room: room,
+                CapturedAtUtc: timestamp,
+                Speaker: BuildSpeakerIdentity(message, timestamp),
+                AudioArchivePath: message.AudioArchivePath,
+                MetadataArchivePath: message.MetadataArchivePath);
+            voiceEvent = new VoiceListenerEvent(VoiceListenerEventKind.TranscriptReceived, timestamp, Transcript: transcript);
+            return true;
+        }
+
+        if (string.Equals(message.Type, "speech_activity", StringComparison.OrdinalIgnoreCase))
+        {
+            voiceEvent = new VoiceListenerEvent(VoiceListenerEventKind.SpeechActivity, timestamp);
+            return true;
+        }
+
+        if (string.Equals(message.Type, "mode_changed", StringComparison.OrdinalIgnoreCase))
+        {
+            voiceEvent = new VoiceListenerEvent(
+                VoiceListenerEventKind.ModeChanged,
+                timestamp,
+                Mode: message.Mode,
+                Reason: message.Reason);
+            return true;
+        }
+
+        voiceEvent = null;
+        return false;
+    }
+
+    private static SpeakerIdentity? BuildSpeakerIdentity(WakewordWorkerWireMessage message, DateTimeOffset timestamp)
+    {
+        if (string.IsNullOrWhiteSpace(message.SpeakerId))
+        {
+            return null;
+        }
+
+        var isVerified = message.SpeakerVerified ?? false;
+        var displayName = string.IsNullOrWhiteSpace(message.SpeakerName) ? message.SpeakerId : message.SpeakerName;
+        return new SpeakerIdentity(
+            SpeakerId: message.SpeakerId,
+            DisplayName: displayName,
+            Confidence: message.SpeakerConfidence ?? 0.0,
+            Margin: message.SpeakerMargin ?? 0.0,
+            TrustLevel: isVerified ? SpeakerTrustLevel.Verified : SpeakerTrustLevel.Guest,
+            IdentifiedAtUtc: timestamp);
     }
 }

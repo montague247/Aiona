@@ -50,6 +50,7 @@ class AudioArchiveConfig:
     enabled: Optional[bool] = None
     archive_dir: Path = REPO_ROOT / "data" / "audio_archive"
     capture_wakeword_matches: bool = True
+    capture_utterances: bool = True
     wakeword_pre_roll_seconds: float = 2.0
 
 
@@ -259,6 +260,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             enabled=arch["enabled"] if isinstance(arch.get("enabled"), bool) else None,
             archive_dir=resolve_repo_path(arch.get("archive_dir", "data/audio_archive")),
             capture_wakeword_matches=bool(arch.get("capture_wakeword_matches", True)),
+            capture_utterances=bool(arch.get("capture_utterances", True)),
             wakeword_pre_roll_seconds=float(arch.get("wakeword_pre_roll_seconds", 2.0)),
         ),
         speaker=SpeakerConfig(

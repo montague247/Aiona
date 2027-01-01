@@ -18,4 +18,14 @@ public sealed record WakewordWorkerOptions(
     string SpeakerModelsDirectory = "models/speaker",
     string SpeakerProfilesPath = "models/speaker/profiles.json",
     double SpeakerThreshold = 0.55,
-    double SpeakerMinMargin = 0.03);
+    double SpeakerMinMargin = 0.03,
+    bool ContinuousListeningAfterWakeword = true,
+    string SttModel = "whisper-base",
+    string SttModelsDirectory = "models/stt",
+    string SttLanguageCandidates = "de,en",
+    double VadThreshold = 0.5,
+    double MinSpeechSeconds = 0.45,
+    double MinSilenceSeconds = 0.7,
+    double MaxUtteranceSeconds = 20.0,
+    bool ArchiveUtterances = true,
+    double InactivityTimeoutSeconds = 60.0);

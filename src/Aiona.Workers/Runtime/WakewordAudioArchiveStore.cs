@@ -8,9 +8,11 @@ using Serilog;
 
 namespace Aiona.Workers.Runtime;
 
-/// <summary>Manages archived matched wake-word audio WAVs and metadata sidecars.</summary>
+/// <summary>Manages archived matched wake-word and spoken STT utterance audio WAVs and metadata sidecars.</summary>
 public sealed class WakewordAudioArchiveStore
 {
+    private static readonly string[] ArchiveSubdirectories = ["wakeword", "utterances"];
+
     private readonly AudioArchiveOptions _options;
     private readonly bool _isDevelopment;
     private readonly string _environmentName;
@@ -33,7 +35,7 @@ public sealed class WakewordAudioArchiveStore
             : Path.GetFullPath(Path.Combine(repoRoot, options.ArchiveDirectory));
     }
 
-    public async Task<AudioArchiveRecord?> RecordWakewordMatchAsync(
+    public Task<AudioArchiveRecord?> RecordWakewordMatchAsync(
         WakewordDetectionEvent detection,
         BrainOptions brainOptions,
         string source,
@@ -44,79 +46,80 @@ public sealed class WakewordAudioArchiveStore
     {
         if (!IsActive || !_options.CaptureWakewordMatches)
         {
-            return null;
+            return Task.FromResult<AudioArchiveRecord?>(null);
         }
 
-        if (!string.IsNullOrWhiteSpace(detection.MetadataArchivePath) && File.Exists(detection.MetadataArchivePath))
+        return PersistArchiveRecordAsync(
+            existingMetadataPath: detection.MetadataArchivePath,
+            subdir: "wakeword",
+            idPrefix: "ww",
+            kind: "wakeword",
+            capturedAtUtc: detection.DetectedAtUtc,
+            modelId: detection.ModelId,
+            phrase: detection.Phrase,
+            score: detection.Score,
+            threshold: brainOptions.WakewordThreshold,
+            debounceSeconds: brainOptions.WakewordDebounceSeconds,
+            nodeId: detection.NodeId,
+            room: detection.Room,
+            source: source,
+            pcm16Samples: pcm16Samples,
+            sampleRate: sampleRate,
+            speakerId: speakerId,
+            transcript: null,
+            language: null,
+            cancellationToken: cancellationToken);
+    }
+
+    public Task<AudioArchiveRecord?> RecordUtteranceMatchAsync(
+        SttTranscriptEvent transcript,
+        BrainOptions brainOptions,
+        string source,
+        ReadOnlyMemory<short> pcm16Samples = default,
+        int sampleRate = 16_000,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsActive || !_options.CaptureUtterances)
         {
-            await using var existingStream = File.OpenRead(detection.MetadataArchivePath);
-            return await JsonSerializer.DeserializeAsync(
-                existingStream,
-                AionaWorkersJsonContext.Default.AudioArchiveRecord,
-                cancellationToken);
+            return Task.FromResult<AudioArchiveRecord?>(null);
         }
 
-        var utc = detection.DetectedAtUtc.ToUniversalTime();
-        var dayDir = Path.Combine(ResolvedDirectory, "wakeword", utc.ToString("yyyy-MM-dd"));
-        Directory.CreateDirectory(dayDir);
-
-        var eventId = $"ww_{utc:yyyyMMddTHHmmss}Z_{Guid.NewGuid().ToString("N")[..8]}";
-        string? audioFileName = null;
-        double? durationSeconds = null;
-        int? numSamples = null;
-        double? rmsDbfs = null;
-        double? peakDbfs = null;
-
-        if (!pcm16Samples.IsEmpty)
-        {
-            audioFileName = $"{eventId}.wav";
-            var wavPath = Path.Combine(dayDir, audioFileName);
-            WritePcm16MonoWav(wavPath, pcm16Samples.Span, sampleRate);
-            numSamples = pcm16Samples.Length;
-            durationSeconds = Math.Round((double)pcm16Samples.Length / Math.Max(1, sampleRate), 4);
-            (rmsDbfs, peakDbfs) = ComputeLevelStats(pcm16Samples.Span);
-        }
-
-        var record = new AudioArchiveRecord(
-            EventId: eventId,
-            Kind: "wakeword",
-            CapturedAtUtc: utc,
-            ModelId: detection.ModelId,
-            Phrase: detection.Phrase,
-            Score: Math.Round(detection.Score, 4),
-            Threshold: Math.Round(brainOptions.WakewordThreshold, 4),
-            DebounceSeconds: Math.Round(brainOptions.WakewordDebounceSeconds, 4),
-            NodeId: detection.NodeId,
-            Room: detection.Room,
-            Environment: _environmentName,
-            Source: source,
-            AudioFile: audioFileName,
-            SampleRate: pcm16Samples.IsEmpty ? null : sampleRate,
-            Channels: pcm16Samples.IsEmpty ? null : 1,
-            SampleWidthBytes: pcm16Samples.IsEmpty ? null : 2,
-            NumSamples: numSamples,
-            DurationSeconds: durationSeconds,
-            RmsDbfs: rmsDbfs,
-            PeakDbfs: peakDbfs,
-            SpeakerId: speakerId);
-
-        var metaPath = Path.Combine(dayDir, $"{eventId}.json");
-        var json = JsonSerializer.Serialize(record, AionaWorkersJsonContext.Default.AudioArchiveRecord);
-        await File.WriteAllTextAsync(metaPath, json + Environment.NewLine, Encoding.UTF8, cancellationToken);
-
-        _log.Debug("Archived wakeword match {EventId} ({Source}) to {MetaPath}", eventId, source, metaPath);
-        return record;
+        return PersistArchiveRecordAsync(
+            existingMetadataPath: transcript.MetadataArchivePath,
+            subdir: "utterances",
+            idPrefix: "utt",
+            kind: "utterance",
+            capturedAtUtc: transcript.CapturedAtUtc,
+            modelId: brainOptions.SttModel,
+            phrase: transcript.Text,
+            score: transcript.Speaker?.Confidence ?? 1.0,
+            threshold: transcript.Speaker is not null ? brainOptions.SpeakerThreshold : 0.0,
+            debounceSeconds: 0.0,
+            nodeId: transcript.NodeId,
+            room: transcript.Room,
+            source: source,
+            pcm16Samples: pcm16Samples,
+            sampleRate: sampleRate,
+            speakerId: transcript.Speaker?.SpeakerId,
+            transcript: transcript.Text,
+            language: transcript.DetectedLanguage,
+            cancellationToken: cancellationToken);
     }
 
     public AudioArchiveStatus GetStatus()
     {
-        var wakewordRoot = Path.Combine(ResolvedDirectory, "wakeword");
         int entries = 0;
         long bytes = 0;
 
-        if (Directory.Exists(wakewordRoot))
+        foreach (var subdir in ArchiveSubdirectories)
         {
-            foreach (var file in Directory.EnumerateFiles(wakewordRoot, "*", SearchOption.AllDirectories))
+            var root = Path.Combine(ResolvedDirectory, subdir);
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             {
                 var info = new FileInfo(file);
                 bytes += info.Length;
@@ -135,20 +138,29 @@ public sealed class WakewordAudioArchiveStore
             CaptureWakewordMatches: _options.CaptureWakewordMatches,
             WakewordPreRollSeconds: _options.WakewordPreRollSeconds,
             EntryCount: entries,
-            TotalBytes: bytes);
+            TotalBytes: bytes,
+            CaptureUtterances: _options.CaptureUtterances);
     }
 
     public IReadOnlyList<AudioArchiveRecord> ListRecent(int limit = 20)
     {
-        var wakewordRoot = Path.Combine(ResolvedDirectory, "wakeword");
-        if (!Directory.Exists(wakewordRoot) || limit <= 0)
+        if (limit <= 0)
         {
             return [];
         }
 
+        var files = new List<string>();
+        foreach (var subdir in ArchiveSubdirectories)
+        {
+            var root = Path.Combine(ResolvedDirectory, subdir);
+            if (Directory.Exists(root))
+            {
+                files.AddRange(Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories));
+            }
+        }
+
         var records = new List<AudioArchiveRecord>();
-        foreach (var path in Directory.EnumerateFiles(wakewordRoot, "*.json", SearchOption.AllDirectories)
-                     .OrderByDescending(static p => p, StringComparer.Ordinal))
+        foreach (var path in files)
         {
             try
             {
@@ -163,14 +175,96 @@ public sealed class WakewordAudioArchiveStore
             {
                 _log.Debug(ex, "Skipped unreadable audio archive metadata file {Path}", path);
             }
-
-            if (records.Count >= limit)
-            {
-                break;
-            }
         }
 
-        return records;
+        return records
+            .OrderByDescending(static r => r.CapturedAtUtc)
+            .Take(limit)
+            .ToList();
+    }
+
+    private async Task<AudioArchiveRecord?> PersistArchiveRecordAsync(
+        string? existingMetadataPath,
+        string subdir,
+        string idPrefix,
+        string kind,
+        DateTimeOffset capturedAtUtc,
+        string modelId,
+        string phrase,
+        double score,
+        double threshold,
+        double debounceSeconds,
+        string nodeId,
+        string room,
+        string source,
+        ReadOnlyMemory<short> pcm16Samples,
+        int sampleRate,
+        string? speakerId,
+        string? transcript,
+        string? language,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(existingMetadataPath) && File.Exists(existingMetadataPath))
+        {
+            await using var existingStream = File.OpenRead(existingMetadataPath);
+            return await JsonSerializer.DeserializeAsync(
+                existingStream,
+                AionaWorkersJsonContext.Default.AudioArchiveRecord,
+                cancellationToken);
+        }
+
+        var utc = capturedAtUtc.ToUniversalTime();
+        var dayDir = Path.Combine(ResolvedDirectory, subdir, utc.ToString("yyyy-MM-dd"));
+        Directory.CreateDirectory(dayDir);
+
+        var eventId = $"{idPrefix}_{utc:yyyyMMddTHHmmss}Z_{Guid.NewGuid().ToString("N")[..8]}";
+        string? audioFileName = null;
+        double? durationSeconds = null;
+        int? numSamples = null;
+        double? rmsDbfs = null;
+        double? peakDbfs = null;
+
+        if (!pcm16Samples.IsEmpty)
+        {
+            audioFileName = $"{eventId}.wav";
+            var wavPath = Path.Combine(dayDir, audioFileName);
+            WritePcm16MonoWav(wavPath, pcm16Samples.Span, sampleRate);
+            numSamples = pcm16Samples.Length;
+            durationSeconds = Math.Round((double)pcm16Samples.Length / Math.Max(1, sampleRate), 4);
+            (rmsDbfs, peakDbfs) = ComputeLevelStats(pcm16Samples.Span);
+        }
+
+        var record = new AudioArchiveRecord(
+            EventId: eventId,
+            Kind: kind,
+            CapturedAtUtc: utc,
+            ModelId: modelId,
+            Phrase: phrase,
+            Score: Math.Round(score, 4),
+            Threshold: Math.Round(threshold, 4),
+            DebounceSeconds: Math.Round(debounceSeconds, 4),
+            NodeId: nodeId,
+            Room: room,
+            Environment: _environmentName,
+            Source: source,
+            AudioFile: audioFileName,
+            SampleRate: pcm16Samples.IsEmpty ? null : sampleRate,
+            Channels: pcm16Samples.IsEmpty ? null : 1,
+            SampleWidthBytes: pcm16Samples.IsEmpty ? null : 2,
+            NumSamples: numSamples,
+            DurationSeconds: durationSeconds,
+            RmsDbfs: rmsDbfs,
+            PeakDbfs: peakDbfs,
+            SpeakerId: speakerId,
+            Transcript: transcript,
+            Language: language);
+
+        var metaPath = Path.Combine(dayDir, $"{eventId}.json");
+        var json = JsonSerializer.Serialize(record, AionaWorkersJsonContext.Default.AudioArchiveRecord);
+        await File.WriteAllTextAsync(metaPath, json + Environment.NewLine, Encoding.UTF8, cancellationToken);
+
+        _log.Debug("Archived {Kind} match {EventId} ({Source}) to {MetaPath}", kind, eventId, source, metaPath);
+        return record;
     }
 
     private static (double RmsDbfs, double PeakDbfs) ComputeLevelStats(ReadOnlySpan<short> samples)

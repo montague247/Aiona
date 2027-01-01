@@ -23,4 +23,6 @@ public sealed record AudioArchiveRecord(
     [property: JsonPropertyName("duration_seconds")] double? DurationSeconds = null,
     [property: JsonPropertyName("rms_dbfs")] double? RmsDbfs = null,
     [property: JsonPropertyName("peak_dbfs")] double? PeakDbfs = null,
-    [property: JsonPropertyName("speaker_id")] string? SpeakerId = null);
+    [property: JsonPropertyName("speaker_id")] string? SpeakerId = null,
+    [property: JsonPropertyName("transcript")] string? Transcript = null,
+    [property: JsonPropertyName("language")] string? Language = null);

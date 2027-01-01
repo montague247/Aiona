@@ -63,6 +63,7 @@ from ui.ollama_client import OllamaClient
 from ui.stt import WhisperSttEngine
 from wakeword.audio_archive import (
     AudioRingBuffer,
+    archive_utterance_match,
     archive_wakeword_match,
     resolve_audio_archive_enabled,
 )
@@ -1307,6 +1308,30 @@ class AionaUiEngine:
                         self._activity_phase = "listening"
                 self._notify_subscribers()
                 return
+
+            if (
+                self.config.audio_archive.capture_utterances
+                and resolve_audio_archive_enabled(self.config.audio_archive.enabled)
+            ):
+                try:
+                    utt_speaker_id = (
+                        slugify_speaker_name(turn.speaker)
+                        if turn.speaker and turn.speaker not in {"Guest", "Unknown"}
+                        else "guest"
+                    )
+                    archive_utterance_match(
+                        turn.audio,
+                        archive_dir=self.config.audio_archive.archive_dir,
+                        model_id=self.config.stt.model,
+                        transcript=user_text,
+                        language=detected_lang or "en",
+                        source="ui_engine",
+                        sample_rate=SAMPLE_RATE,
+                        channels=CHANNELS,
+                        speaker_id=utt_speaker_id,
+                    )
+                except Exception as exc:
+                    self.add_log("stt", f"Utterance archive write failed: {exc}", level="warn")
 
         aliases = build_wakeword_aliases(self._wakeword_name, self._wakeword_display)
         cleaned_text, had_wakeword = strip_wakeword_from_text(user_text, aliases)

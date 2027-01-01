@@ -126,7 +126,7 @@ public static class Program
                 if (options.WakewordEnabled && File.Exists(pythonPath) && Directory.Exists(wakewordServiceDir))
                 {
                     var archiveActive = audioArchiveOptions.IsActive(env.IsDevelopment())
-                                        && audioArchiveOptions.CaptureWakewordMatches;
+                                        && (audioArchiveOptions.CaptureWakewordMatches || audioArchiveOptions.CaptureUtterances);
                     var workerOpts = new WakewordWorkerOptions(
                         RepoRoot: repoRoot,
                         PythonExecutablePath: pythonPath,
@@ -142,16 +142,26 @@ public static class Program
                         IdentifySpeakerOnWakeword: options.IdentifySpeakerOnWakeword,
                         SpeakerModel: options.SpeakerModel,
                         SpeakerThreshold: options.SpeakerThreshold,
-                        SpeakerMinMargin: options.SpeakerMinMargin);
+                        SpeakerMinMargin: options.SpeakerMinMargin,
+                        ContinuousListeningAfterWakeword: options.ContinuousListeningAfterWakeword,
+                        SttModel: options.SttModel,
+                        SttLanguageCandidates: options.SttLanguageCandidates,
+                        MinSpeechSeconds: options.SttMinSpeechSeconds,
+                        MinSilenceSeconds: options.SttMinSilenceSeconds,
+                        MaxUtteranceSeconds: options.SttMaxUtteranceSeconds,
+                        ArchiveUtterances: audioArchiveOptions.CaptureUtterances,
+                        InactivityTimeoutSeconds: options.InactivityTimeoutSeconds);
                     return new PythonWakewordWorker(workerOpts, sp.GetRequiredService<IWorkerSupervisor>());
                 }
 
                 Log.Information(
-                    "Using in-memory wakeword worker (enabled={Enabled}, pythonExists={PythonExists}); trigger via POST /api/wakeword.",
+                    "Using in-memory wakeword/STT worker (enabled={Enabled}, pythonExists={PythonExists}); trigger via POST /api/wakeword.",
                     options.WakewordEnabled,
                     File.Exists(pythonPath));
                 return new InMemoryWakewordWorker(options.WakewordModel);
             });
+            builder.Services.AddSingleton<IContinuousVoiceWorker>(sp =>
+                (IContinuousVoiceWorker)sp.GetRequiredService<IWakewordWorker>());
             builder.Services.AddSingleton<IAionaBrain, AionaBrainEngine>();
 
             builder.Services.AddHostedService<WorkerSupervisorHostedService>();
@@ -173,12 +183,14 @@ public static class Program
             });
 
             app.MapGet("/api/state", (IAionaBrain brain) => Results.Ok(brain.GetSnapshot()));
-            app.MapPost("/api/mode", async (ModeRequest req, IAionaBrain brain, CancellationToken ct) =>
+            app.MapPost("/api/mode", async (ModeRequest req, IAionaBrain brain, IContinuousVoiceWorker voiceWorker, CancellationToken ct) =>
             {
                 var mode = Enum.TryParse<BrainMode>(req.Mode, ignoreCase: true, out var m)
                     ? m
                     : BrainMode.Standby;
-                return Results.Ok(await brain.SetModeAsync(mode, "http api", ct));
+                var snap = await brain.SetModeAsync(mode, "http api", ct);
+                await voiceWorker.SetListeningModeAsync(mode, ct);
+                return Results.Ok(snap);
             });
             app.MapPost("/api/chat", async (ChatRequest req, IAionaBrain brain, CancellationToken ct) =>
                 Results.Ok(await brain.SubmitTextPromptAsync(req.Text, languageHint: req.Language, cancellationToken: ct)));
@@ -186,6 +198,7 @@ public static class Program
                 WakewordRequest? req,
                 IAionaBrain brain,
                 IWakewordWorker wakeword,
+                IContinuousVoiceWorker voiceWorker,
                 WakewordAudioArchiveStore archiveStore,
                 CancellationToken ct) =>
             {
@@ -226,6 +239,50 @@ public static class Program
                     trailingUtterance: req?.TrailingUtterance,
                     speaker: speaker,
                     cancellationToken: ct);
+                await voiceWorker.SetListeningModeAsync(BrainMode.ActiveListening, ct);
+                return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
+            });
+            app.MapPost("/api/stt/transcript", async (
+                SttTranscriptHttpRequest req,
+                IAionaBrain brain,
+                WakewordAudioArchiveStore archiveStore,
+                CancellationToken ct) =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var nodeId = string.IsNullOrWhiteSpace(req.NodeId) ? options.NodeId : req.NodeId.Trim();
+                var room = string.IsNullOrWhiteSpace(req.Room) ? options.Room : req.Room.Trim();
+                SpeakerIdentity? speaker = null;
+                if (!string.IsNullOrWhiteSpace(req.SpeakerId))
+                {
+                    var verified = req.SpeakerVerified ?? !req.SpeakerId.Equals("guest", StringComparison.OrdinalIgnoreCase);
+                    var displayName = string.IsNullOrWhiteSpace(req.SpeakerName) ? req.SpeakerId.Trim() : req.SpeakerName.Trim();
+                    speaker = new SpeakerIdentity(
+                        req.SpeakerId.Trim(),
+                        displayName,
+                        req.SpeakerConfidence ?? 1.0,
+                        req.SpeakerMargin ?? 1.0,
+                        verified ? SpeakerTrustLevel.Verified : SpeakerTrustLevel.Guest,
+                        now);
+                }
+
+                var sttEvent = new SttTranscriptEvent(
+                    Text: req.Text,
+                    DetectedLanguage: string.IsNullOrWhiteSpace(req.Language) ? "en" : req.Language.Trim().ToLowerInvariant(),
+                    DurationMs: req.DurationMs,
+                    InferenceMs: 0,
+                    NodeId: nodeId,
+                    Room: room,
+                    CapturedAtUtc: now,
+                    Speaker: speaker);
+
+                await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: "http_api", cancellationToken: ct);
+                var turn = await brain.SubmitVoiceTranscriptAsync(
+                    sttEvent.Text,
+                    sttEvent.DetectedLanguage,
+                    speaker,
+                    nodeId,
+                    room,
+                    ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
             });
             app.MapPost("/api/speaker/register", async (

@@ -20,6 +20,7 @@
     "enabled": null,
     "archive_dir": "data/audio_archive",
     "capture_wakeword_matches": true,
+    "capture_utterances": true,
     "wakeword_pre_roll_seconds": 2.0
   },
   "speaker": {

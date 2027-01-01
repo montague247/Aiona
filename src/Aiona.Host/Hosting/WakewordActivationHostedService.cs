@@ -1,16 +1,17 @@
 using Aiona.Brain.Abstractions;
 using Aiona.Core.Config;
+using Aiona.Core.Domain;
 using Aiona.Workers.Contracts;
 using Aiona.Workers.Runtime;
 using Serilog;
 
 namespace Aiona.Host;
 
-/// <summary>Consumes wakeword activations from IWakewordWorker and transitions Aiona.Brain into ActiveListening.</summary>
+/// <summary>Consumes wakeword, VAD speech-activity, and continuous STT transcript events into Aiona.Brain.</summary>
 internal sealed class WakewordActivationHostedService : BackgroundService
 {
     private readonly IAionaBrain _brain;
-    private readonly IWakewordWorker _wakeword;
+    private readonly IContinuousVoiceWorker _voiceWorker;
     private readonly IWorkerSupervisor _supervisor;
     private readonly WakewordAudioArchiveStore _archiveStore;
     private readonly BrainOptions _options;
@@ -18,13 +19,13 @@ internal sealed class WakewordActivationHostedService : BackgroundService
 
     public WakewordActivationHostedService(
         IAionaBrain brain,
-        IWakewordWorker wakeword,
+        IContinuousVoiceWorker voiceWorker,
         IWorkerSupervisor supervisor,
         WakewordAudioArchiveStore archiveStore,
         BrainOptions options)
     {
         _brain = brain;
-        _wakeword = wakeword;
+        _voiceWorker = voiceWorker;
         _supervisor = supervisor;
         _archiveStore = archiveStore;
         _options = options;
@@ -35,21 +36,40 @@ internal sealed class WakewordActivationHostedService : BackgroundService
         if (!_options.WakewordEnabled)
         {
             _supervisor.ReportStatus("wakeword", WorkerState.Stopped, "Wakeword disabled by configuration");
-            _log.Information("Wakeword listener disabled by BrainOptions");
+            _supervisor.ReportStatus("stt", WorkerState.Stopped, "STT disabled with wakeword");
+            _log.Information("Voice listener disabled by BrainOptions");
             return;
         }
 
         _log.Information(
-            "Starting wakeword activation listener (model={Model}, threshold={Threshold:F2}, speakerId={SpeakerId}, audioArchiveActive={ArchiveActive})",
+            "Starting voice listener (wakeword={Model}, continuousStt={ContinuousStt}, speakerId={SpeakerId}, audioArchiveActive={ArchiveActive})",
             _options.WakewordModel,
-            _options.WakewordThreshold,
+            _options.ContinuousListeningAfterWakeword,
             _options.IdentifySpeakerOnWakeword,
             _archiveStore.IsActive);
 
-        await foreach (var detection in _wakeword.StreamActivationsAsync(stoppingToken))
+        await foreach (var voiceEvent in _voiceWorker.StreamVoiceEventsAsync(stoppingToken))
         {
             try
             {
+                await HandleVoiceEventAsync(voiceEvent, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _log.Error(ex, "Failed to handle voice event {EventKind}", voiceEvent.Kind);
+            }
+        }
+    }
+
+    private async Task HandleVoiceEventAsync(VoiceListenerEvent voiceEvent, CancellationToken ct)
+    {
+        switch (voiceEvent.Kind)
+        {
+            case VoiceListenerEventKind.WakewordDetected when voiceEvent.Wakeword is { } detection:
                 if (detection.Speaker is not null)
                 {
                     _log.Information(
@@ -72,7 +92,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                         _options,
                         source: "wakeword_worker",
                         speakerId: detection.Speaker?.SpeakerId,
-                        cancellationToken: stoppingToken);
+                        cancellationToken: ct);
                 }
 
                 await _brain.HandleWakewordAsync(
@@ -82,16 +102,42 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                     detection.NodeId,
                     detection.Room,
                     speaker: detection.Speaker,
-                    cancellationToken: stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
+                    cancellationToken: ct);
                 break;
-            }
-            catch (Exception ex)
-            {
-                _log.Error(ex, "Failed to handle wakeword activation '{Phrase}'", detection.Phrase);
-            }
+
+            case VoiceListenerEventKind.SpeechActivity:
+                _brain.TouchActivity("voice activity");
+                break;
+
+            case VoiceListenerEventKind.TranscriptReceived when voiceEvent.Transcript is { } transcript:
+                if (!string.IsNullOrWhiteSpace(transcript.AudioArchivePath))
+                {
+                    _log.Information("Archived STT utterance audio: {AudioPath}", transcript.AudioArchivePath);
+                }
+                else if (_archiveStore.IsActive)
+                {
+                    await _archiveStore.RecordUtteranceMatchAsync(
+                        transcript,
+                        _options,
+                        source: "stt_worker",
+                        cancellationToken: ct);
+                }
+
+                await _brain.SubmitVoiceTranscriptAsync(
+                    transcript.Text,
+                    transcript.DetectedLanguage,
+                    transcript.Speaker,
+                    transcript.NodeId,
+                    transcript.Room,
+                    cancellationToken: ct);
+                break;
+
+            case VoiceListenerEventKind.ModeChanged:
+                if (string.Equals(voiceEvent.Mode, "standby", StringComparison.OrdinalIgnoreCase))
+                {
+                    await _brain.SetModeAsync(BrainMode.Standby, voiceEvent.Reason ?? "worker inactivity timeout", ct);
+                }
+                break;
         }
     }
 }

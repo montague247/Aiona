@@ -92,6 +92,17 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         }
     }
 
+    public void TouchActivity(string reason = "speech")
+    {
+        lock (_gate)
+        {
+            if (_mode != BrainMode.Standby)
+            {
+                _lastActivityUtc = DateTimeOffset.UtcNow;
+            }
+        }
+    }
+
     public async Task<BrainStateSnapshot> SetModeAsync(
         BrainMode mode,
         string reason = "manual",
@@ -196,6 +207,64 @@ public sealed partial class AionaBrainEngine : IAionaBrain
             IsVoiceTurn: false,
             ReceivedAtUtc: DateTimeOffset.UtcNow);
         return HandleTurnAsync(ctx, cancellationToken);
+    }
+
+    public async Task<TurnResponse?> SubmitVoiceTranscriptAsync(
+        string transcript,
+        string? detectedLanguage = null,
+        SpeakerIdentity? speaker = null,
+        string nodeId = "local",
+        string room = "default",
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(transcript))
+        {
+            return null;
+        }
+
+        SpeakerIdentity resolvedSpeaker;
+        string sessionId;
+        lock (_gate)
+        {
+            if (_mode == BrainMode.Standby)
+            {
+                _log.Debug("Ignored voice transcript while in Standby mode.");
+                return null;
+            }
+
+            if (speaker is not null)
+            {
+                _currentSpeaker = speaker;
+            }
+
+            resolvedSpeaker = speaker ?? _currentSpeaker;
+            sessionId = _sessionId;
+            _lastActivityUtc = DateTimeOffset.UtcNow;
+        }
+
+        var cleaned = StripLeadingWakeword(transcript, _options.WakewordModel);
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            _log.Debug("Ignored wakeword-only STT transcript '{Transcript}'.", transcript);
+            return null;
+        }
+
+        _sensory.Push(new SensoryEvent("stt", nodeId, room, resolvedSpeaker.SpeakerId, resolvedSpeaker.Confidence, cleaned, DateTimeOffset.UtcNow));
+        var lang = !string.IsNullOrWhiteSpace(detectedLanguage)
+            ? detectedLanguage.Trim().ToLowerInvariant()
+            : DetectLanguage(cleaned);
+
+        var ctx = new TurnContext(
+            TurnId: $"turn_{Guid.NewGuid().ToString("N")[..8]}",
+            SessionId: sessionId,
+            NodeId: nodeId,
+            Room: room,
+            Language: lang,
+            Utterance: cleaned,
+            Speaker: resolvedSpeaker,
+            IsVoiceTurn: true,
+            ReceivedAtUtc: DateTimeOffset.UtcNow);
+        return await HandleTurnAsync(ctx, cancellationToken);
     }
 
     public async Task<TurnResponse> HandleTurnAsync(TurnContext turn, CancellationToken cancellationToken = default)
