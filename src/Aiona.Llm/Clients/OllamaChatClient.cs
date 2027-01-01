@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Aiona.Llm.Abstractions;
+using Serilog;
+
+namespace Aiona.Llm.Clients;
+
+internal sealed record OllamaChatMessagePayload(
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("content")] string Content);
+
+internal sealed record OllamaOptionsPayload(
+    [property: JsonPropertyName("temperature")] double Temperature);
+
+internal sealed record OllamaChatRequestPayload(
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("messages")] IReadOnlyList<OllamaChatMessagePayload> Messages,
+    [property: JsonPropertyName("stream")] bool Stream,
+    [property: JsonPropertyName("options")] OllamaOptionsPayload Options);
+
+internal sealed record OllamaChatStreamLine(
+    [property: JsonPropertyName("model")] string? Model,
+    [property: JsonPropertyName("message")] OllamaChatMessagePayload? Message,
+    [property: JsonPropertyName("done")] bool Done);
+
+internal sealed record OllamaEmbedRequestPayload(
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("input")] string Input);
+
+internal sealed record OllamaEmbedResponsePayload(
+    [property: JsonPropertyName("embeddings")] float[][]? Embeddings);
+
+[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(OllamaChatRequestPayload))]
+[JsonSerializable(typeof(OllamaChatStreamLine))]
+[JsonSerializable(typeof(OllamaEmbedRequestPayload))]
+[JsonSerializable(typeof(OllamaEmbedResponsePayload))]
+internal sealed partial class OllamaJsonContext : JsonSerializerContext;
+
+/// <summary>NativeAOT-compatible Ollama REST + streaming NDJSON chat &amp; embedding client.</summary>
+public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbeddingClient
+{
+    private readonly HttpClient _http;
+    private readonly string _baseUrl;
+    private readonly ILogger _log = Log.ForContext<OllamaChatClient>();
+
+    public OllamaChatClient(HttpClient httpClient, string baseUrl = "http://127.0.0.1:11434")
+    {
+        _http = httpClient;
+        _baseUrl = baseUrl.TrimEnd('/');
+    }
+
+    public async Task<bool> IsReachableAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync($"{_baseUrl}/api/tags", cancellationToken);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<LlmCompletionResponse> CompleteAsync(LlmCompletionRequest request, CancellationToken cancellationToken = default)
+    {
+        LlmCompletionResponse? final = null;
+        await foreach (var chunk in StreamAsync(request, cancellationToken))
+        {
+            if (chunk.IsCompleted && chunk.FinalResponse is not null)
+            {
+                final = chunk.FinalResponse;
+            }
+        }
+
+        return final ?? new LlmCompletionResponse(request.ModelId, string.Empty, string.Empty, string.Empty, [], 0);
+    }
+
+    public async IAsyncEnumerable<LlmStreamChunk> StreamAsync(
+        LlmCompletionRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var msgs = BuildMessages(request);
+        var payload = new OllamaChatRequestPayload(
+            request.ModelId,
+            msgs,
+            Stream: true,
+            new OllamaOptionsPayload(request.Temperature));
+
+        using var httpReq = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/chat")
+        {
+            Content = JsonContent.Create(payload, OllamaJsonContext.Default.OllamaChatRequestPayload)
+        };
+
+        using var resp = await _http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        resp.EnsureSuccessStatusCode();
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var sb = new StringBuilder();
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            var parsed = JsonSerializer.Deserialize(line, OllamaJsonContext.Default.OllamaChatStreamLine);
+            if (parsed?.Message?.Content is { Length: > 0 } delta)
+            {
+                sb.Append(delta);
+                yield return new LlmStreamChunk(delta, IsCompleted: false);
+            }
+
+            if (parsed?.Done == true)
+            {
+                break;
+            }
+        }
+
+        sw.Stop();
+        var full = sb.ToString().Trim();
+        var (speakable, thinking) = SplitThinking(full, request.StripThinking);
+        var final = new LlmCompletionResponse(request.ModelId, full, speakable, thinking, [], sw.ElapsedMilliseconds);
+        _log.Debug("Ollama completed {Model} in {ElapsedMs}ms", request.ModelId, sw.ElapsedMilliseconds);
+        yield return new LlmStreamChunk(string.Empty, IsCompleted: true, final);
+    }
+
+    public async Task<float[]> EmbedAsync(string modelId, string text, CancellationToken cancellationToken = default)
+    {
+        var payload = new OllamaEmbedRequestPayload(modelId, text);
+        using var content = JsonContent.Create(payload, OllamaJsonContext.Default.OllamaEmbedRequestPayload);
+        using var resp = await _http.PostAsync($"{_baseUrl}/api/embed", content, cancellationToken);
+        resp.EnsureSuccessStatusCode();
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken);
+        var result = await JsonSerializer.DeserializeAsync(stream, OllamaJsonContext.Default.OllamaEmbedResponsePayload, cancellationToken);
+        return result?.Embeddings is { Length: > 0 } embs ? embs[0] : [];
+    }
+
+    private static List<OllamaChatMessagePayload> BuildMessages(LlmCompletionRequest req)
+    {
+        var list = new List<OllamaChatMessagePayload>();
+        if (!string.IsNullOrWhiteSpace(req.SystemPrompt))
+        {
+            list.Add(new OllamaChatMessagePayload("system", req.SystemPrompt));
+        }
+
+        foreach (var msg in req.Messages)
+        {
+            list.Add(new OllamaChatMessagePayload(msg.Role, msg.Content));
+        }
+
+        return list;
+    }
+
+    public static (string Speakable, string Thinking) SplitThinking(string raw, bool stripThinking)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (string.Empty, string.Empty);
+
+        var matches = ThinkRegex().Matches(raw);
+        var thinking = string.Join("\n", matches.Select(m => m.Groups[1].Value.Trim())).Trim();
+        var speakable = stripThinking ? ThinkRegex().Replace(raw, " ") : raw;
+        speakable = MarkdownNoiseRegex().Replace(speakable, " ");
+        speakable = MultiSpaceRegex().Replace(speakable, " ").Trim();
+        return (speakable, thinking);
+    }
+
+    [GeneratedRegex(@"<think>(.*?)</think>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ThinkRegex();
+
+    [GeneratedRegex(@"[`*_#]+")]
+    private static partial Regex MarkdownNoiseRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex MultiSpaceRegex();
+}

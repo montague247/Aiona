@@ -18,8 +18,16 @@ Aiona/
 │   └── FUTURE_IDEAS.md          # Barge-in, earcons, satellites, active learning & eval backlog
 ├── src/
 │   ├── Aiona.slnx               # .NET 10 solution
-│   ├── Aiona.Core/              # Core .NET library
-│   └── Aiona.Console/           # .NET console application
+│   ├── Aiona.Core/              # Domain types, AOT JSON context, Serilog, platform & Charon crypto
+│   ├── Aiona.Memory/            # 6-tier cognitive memory + SQLite FTS5 & SIMD vector retrieval
+│   ├── Aiona.Llm/               # AI registry routing, Ollama streaming client & sentence chunking
+│   ├── Aiona.Tools/             # Tool registry, MCP contracts & speaker-gated policy evaluator
+│   ├── Aiona.Workers/           # Cross-platform IPC contracts & Charon.Hosting worker supervisor
+│   ├── Aiona.Brain/             # Central stateful Brain coordinator & barge-in orchestrator
+│   ├── Aiona.Host/              # NativeAOT ASP.NET Core minimal API + SSE host
+│   └── Aiona.Console/           # NativeAOT CLI (`doctor`, `registry`, `demo`)
+├── tests/
+│   └── Aiona.Tests/             # xUnit suite for Brain, 6-tier Memory, Tools & AI Registry
 ├── services/
 │   ├── wakeword/
 │   │   ├── __init__.py

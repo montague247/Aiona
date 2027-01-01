@@ -1,6 +1,15 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="Aiona.Console/Aiona.Console.csproj" />
     <Project Path="Aiona.Core/Aiona.Core.csproj" />
+    <Project Path="Aiona.Memory/Aiona.Memory.csproj" />
+    <Project Path="Aiona.Llm/Aiona.Llm.csproj" />
+    <Project Path="Aiona.Tools/Aiona.Tools.csproj" />
+    <Project Path="Aiona.Workers/Aiona.Workers.csproj" />
+    <Project Path="Aiona.Brain/Aiona.Brain.csproj" />
+    <Project Path="Aiona.Host/Aiona.Host.csproj" />
+    <Project Path="Aiona.Console/Aiona.Console.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../tests/Aiona.Tests/Aiona.Tests.csproj" />
   </Folder>
 </Solution>

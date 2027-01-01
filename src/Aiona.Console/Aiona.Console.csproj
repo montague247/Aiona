@@ -5,6 +5,17 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PublishAot>true</PublishAot>
     <IsPackable>false</IsPackable>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Aiona.Core\Aiona.Core.csproj" />
+    <ProjectReference Include="..\Aiona.Brain\Aiona.Brain.csproj" />
+    <ProjectReference Include="..\Aiona.Llm\Aiona.Llm.csproj" />
+    <ProjectReference Include="..\Aiona.Memory\Aiona.Memory.csproj" />
+    <ProjectReference Include="..\Aiona.Tools\Aiona.Tools.csproj" />
+    <ProjectReference Include="..\Aiona.Workers\Aiona.Workers.csproj" />
+  </ItemGroup>
 </Project>
