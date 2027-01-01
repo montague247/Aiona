@@ -23,4 +23,7 @@ namespace Aiona.Host;
 [JsonSerializable(typeof(MemoryRecallResult))]
 [JsonSerializable(typeof(IReadOnlyList<ToolDescriptor>))]
 [JsonSerializable(typeof(IReadOnlyList<WorkerHealthStatus>))]
+[JsonSerializable(typeof(AudioArchiveStatus))]
+[JsonSerializable(typeof(AudioArchiveRecord))]
+[JsonSerializable(typeof(IReadOnlyList<AudioArchiveRecord>))]
 internal sealed partial class AionaHostJsonContext : JsonSerializerContext;

@@ -44,7 +44,11 @@ public static class Program
             builder.Services.ConfigureHttpJsonOptions(o =>
                 o.SerializerOptions.TypeInfoResolverChain.Insert(0, AionaHostJsonContext.Default));
 
+            var audioArchiveOptions = options.AudioArchive ?? new AudioArchiveOptions();
+            var repoRoot = ResolveRepoRoot();
+
             builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton(audioArchiveOptions);
             builder.Services.AddSingleton(registry);
             builder.Services.AddSingleton<IServiceOptions>(new BrainServiceOptions(Path.GetFullPath(brainCfgPath)));
 
@@ -77,15 +81,26 @@ public static class Program
 
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
             builder.Services.AddSingleton<ITtsWorker, InMemoryTtsWorker>();
+            builder.Services.AddSingleton(sp =>
+            {
+                var env = sp.GetRequiredService<IHostEnvironment>();
+                return new WakewordAudioArchiveStore(
+                    audioArchiveOptions,
+                    repoRoot,
+                    environmentName: env.EnvironmentName,
+                    isDevelopment: env.IsDevelopment());
+            });
             builder.Services.AddSingleton<IWakewordWorker>(sp =>
             {
+                var env = sp.GetRequiredService<IHostEnvironment>();
                 var platform = PlatformEnvironmentInfo.Detect();
-                var repoRoot = ResolveRepoRoot();
                 var pythonPath = Path.Combine(repoRoot, platform.DefaultWorkerPythonRelativePath);
                 var wakewordServiceDir = Path.Combine(repoRoot, "services", "wakeword");
 
                 if (options.WakewordEnabled && File.Exists(pythonPath) && Directory.Exists(wakewordServiceDir))
                 {
+                    var archiveActive = audioArchiveOptions.IsActive(env.IsDevelopment())
+                                        && audioArchiveOptions.CaptureWakewordMatches;
                     var workerOpts = new WakewordWorkerOptions(
                         RepoRoot: repoRoot,
                         PythonExecutablePath: pythonPath,
@@ -93,7 +108,11 @@ public static class Program
                         Threshold: options.WakewordThreshold,
                         DebounceSeconds: options.WakewordDebounceSeconds,
                         NodeId: options.NodeId,
-                        Room: options.Room);
+                        Room: options.Room,
+                        ArchiveAudio: archiveActive,
+                        ArchiveDirectory: audioArchiveOptions.ArchiveDirectory,
+                        ArchivePreRollSeconds: audioArchiveOptions.WakewordPreRollSeconds,
+                        EnvironmentName: env.EnvironmentName);
                     return new PythonWakewordWorker(workerOpts, sp.GetRequiredService<IWorkerSupervisor>());
                 }
 
@@ -133,7 +152,12 @@ public static class Program
             });
             app.MapPost("/api/chat", async (ChatRequest req, IAionaBrain brain, CancellationToken ct) =>
                 Results.Ok(await brain.SubmitTextPromptAsync(req.Text, languageHint: req.Language, cancellationToken: ct)));
-            app.MapPost("/api/wakeword", async (WakewordRequest? req, IAionaBrain brain, IWakewordWorker wakeword, CancellationToken ct) =>
+            app.MapPost("/api/wakeword", async (
+                WakewordRequest? req,
+                IAionaBrain brain,
+                IWakewordWorker wakeword,
+                WakewordAudioArchiveStore archiveStore,
+                CancellationToken ct) =>
             {
                 var phrase = string.IsNullOrWhiteSpace(req?.Phrase) ? options.WakewordModel : req.Phrase.Trim();
                 var modelId = string.IsNullOrWhiteSpace(req?.ModelId) ? options.WakewordModel : req.ModelId.Trim();
@@ -142,6 +166,11 @@ public static class Program
                 var room = string.IsNullOrWhiteSpace(req?.Room) ? options.Room : req.Room.Trim();
 
                 await wakeword.ResetAsync(ct);
+                await archiveStore.RecordWakewordMatchAsync(
+                    new WakewordDetectionEvent(modelId, phrase, score, nodeId, room, DateTimeOffset.UtcNow),
+                    options,
+                    source: "http_api",
+                    cancellationToken: ct);
                 var turn = await brain.HandleWakewordAsync(
                     modelId,
                     phrase,
@@ -152,6 +181,10 @@ public static class Program
                     cancellationToken: ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
             });
+            app.MapGet("/api/audio-archive", (WakewordAudioArchiveStore archiveStore) =>
+                Results.Ok(archiveStore.GetStatus()));
+            app.MapGet("/api/audio-archive/recent", (int? limit, WakewordAudioArchiveStore archiveStore) =>
+                Results.Ok(archiveStore.ListRecent(Math.Clamp(limit ?? 20, 1, 100))));
             app.MapPost("/api/barge-in", async (IAionaBrain brain, CancellationToken ct) =>
             {
                 await brain.TriggerBargeInAsync(ct);
@@ -181,7 +214,12 @@ public static class Program
                 }
             });
 
-            Log.Information("Aiona.Host (.NET 10 NativeAOT) starting on {Platform}", PlatformEnvironmentInfo.Detect().Platform);
+            var archiveStore = app.Services.GetRequiredService<WakewordAudioArchiveStore>();
+            Log.Information(
+                "Aiona.Host (.NET 10 NativeAOT) starting on {Platform} (Env={Environment}, AudioArchiveActive={AudioArchiveActive})",
+                PlatformEnvironmentInfo.Detect().Platform,
+                app.Environment.EnvironmentName,
+                archiveStore.IsActive);
             await app.RunAsync();
         }
         finally

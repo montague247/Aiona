@@ -13,6 +13,13 @@ from typing import Any, Optional
 import numpy as np
 import sounddevice as sd
 
+from wakeword.audio_archive import (
+    AudioRingBuffer,
+    DEFAULT_ARCHIVE_DIR,
+    DEFAULT_PRE_ROLL_SECONDS,
+    archive_wakeword_match,
+    resolve_audio_archive_enabled,
+)
 from wakeword.test_model import (
     CHANNELS,
     CHUNK_SAMPLES,
@@ -39,9 +46,11 @@ def build_detection_event(
     score: float,
     node_id: str = "local",
     room: str = "default",
+    audio_archive_path: Optional[str] = None,
+    meta_archive_path: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a wakeword activation payload matching Aiona.Workers JSON contracts."""
-    return {
+    payload: dict[str, Any] = {
         "type": "wakeword_detected",
         "model_id": model_id,
         "phrase": phrase,
@@ -50,6 +59,11 @@ def build_detection_event(
         "room": room,
         "detected_at_utc": datetime.now(timezone.utc).isoformat(),
     }
+    if audio_archive_path:
+        payload["audio_archive_path"] = audio_archive_path
+    if meta_archive_path:
+        payload["meta_archive_path"] = meta_archive_path
+    return payload
 
 
 def parse_control_command(line: str) -> Optional[dict[str, Any]]:
@@ -102,9 +116,22 @@ def run_wakeword_worker(
     node_id: str = "local",
     room: str = "default",
     exit_on_stdin_eof: bool = False,
+    audio_archive: str | bool = "auto",
+    archive_dir: Path = DEFAULT_ARCHIVE_DIR,
+    archive_pre_roll_seconds: float = DEFAULT_PRE_ROLL_SECONDS,
 ) -> int:
     """Stream microphone frames through openWakeWord and emit JSON activation lines on stdout."""
     active_spec = model_spec or resolve_worker_default_model(models_dir)
+    archive_enabled = resolve_audio_archive_enabled(audio_archive)
+    ring_buffer = (
+        AudioRingBuffer(
+            sample_rate=SAMPLE_RATE,
+            chunk_samples=CHUNK_SAMPLES,
+            pre_roll_seconds=archive_pre_roll_seconds,
+        )
+        if archive_enabled
+        else None
+    )
     stop_event = threading.Event()
     cmd_queue: queue.Queue[dict[str, Any]] = queue.Queue()
     _start_stdin_reader(cmd_queue, stop_event, exit_on_eof=exit_on_stdin_eof)
@@ -141,6 +168,8 @@ def run_wakeword_worker(
                         break
                     if command_name == "reset":
                         model.reset()
+                        if ring_buffer is not None:
+                            ring_buffer.clear()
                     elif command_name == "load_model":
                         new_model = str(cmd.get("model") or "").strip()
                         if new_model:
@@ -150,6 +179,8 @@ def run_wakeword_worker(
                                 active_spec = new_model
                                 paths = next_paths
                                 model, model_key = next_model, next_key
+                                if ring_buffer is not None:
+                                    ring_buffer.clear()
                                 emit_event(
                                     {
                                         "type": "ready",
@@ -170,6 +201,9 @@ def run_wakeword_worker(
                     print("Warning: audio input buffer overflowed.", file=sys.stderr, flush=True)
 
                 audio_chunk = np.asarray(frames[:, 0], dtype=np.int16)
+                if ring_buffer is not None:
+                    ring_buffer.append(audio_chunk)
+
                 predictions = model.predict(
                     audio_chunk,
                     threshold={model_key: threshold},
@@ -180,6 +214,34 @@ def run_wakeword_worker(
                     score = float(raw_score)
                     if score >= threshold:
                         phrase = paths.display_name if label == model_key else _format_model_name(label)
+                        wav_archive_path: Optional[str] = None
+                        meta_archive_path: Optional[str] = None
+                        if ring_buffer is not None:
+                            try:
+                                archived = archive_wakeword_match(
+                                    ring_buffer.snapshot(),
+                                    archive_dir=archive_dir,
+                                    model_id=active_spec,
+                                    phrase=phrase,
+                                    score=score,
+                                    threshold=threshold,
+                                    debounce_seconds=debounce_seconds,
+                                    node_id=node_id,
+                                    room=room,
+                                    source="wakeword_worker",
+                                    sample_rate=SAMPLE_RATE,
+                                    channels=CHANNELS,
+                                )
+                                wav_archive_path = str(archived.wav_path)
+                                meta_archive_path = str(archived.metadata_path)
+                            except Exception as archive_exc:
+                                print(
+                                    f"Warning: failed to archive wakeword audio: {archive_exc}",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                            ring_buffer.clear()
+
                         emit_event(
                             build_detection_event(
                                 model_id=active_spec,
@@ -187,6 +249,8 @@ def run_wakeword_worker(
                                 score=score,
                                 node_id=node_id,
                                 room=room,
+                                audio_archive_path=wav_archive_path,
+                                meta_archive_path=meta_archive_path,
                             )
                         )
                         model.reset()

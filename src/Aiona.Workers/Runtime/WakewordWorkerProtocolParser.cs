@@ -50,7 +50,15 @@ public static class WakewordWorkerProtocolParser
         var room = string.IsNullOrWhiteSpace(message.Room) ? fallbackRoom : message.Room;
         var detectedAt = message.DetectedAtUtc ?? DateTimeOffset.UtcNow;
 
-        detection = new WakewordDetectionEvent(modelId, phrase, score, nodeId, room, detectedAt);
+        detection = new WakewordDetectionEvent(
+            modelId,
+            phrase,
+            score,
+            nodeId,
+            room,
+            detectedAt,
+            message.AudioArchivePath,
+            message.MetadataArchivePath);
         return true;
     }
 }

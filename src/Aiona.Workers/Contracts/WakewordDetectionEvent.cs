@@ -6,4 +6,6 @@ public sealed record WakewordDetectionEvent(
     double Score,
     string NodeId,
     string Room,
-    DateTimeOffset DetectedAtUtc);
+    DateTimeOffset DetectedAtUtc,
+    string? AudioArchivePath = null,
+    string? MetadataArchivePath = null);

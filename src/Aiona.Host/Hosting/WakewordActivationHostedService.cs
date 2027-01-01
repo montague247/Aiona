@@ -1,6 +1,7 @@
 using Aiona.Brain.Abstractions;
 using Aiona.Core.Config;
 using Aiona.Workers.Contracts;
+using Aiona.Workers.Runtime;
 using Serilog;
 
 namespace Aiona.Host;
@@ -11,6 +12,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
     private readonly IAionaBrain _brain;
     private readonly IWakewordWorker _wakeword;
     private readonly IWorkerSupervisor _supervisor;
+    private readonly WakewordAudioArchiveStore _archiveStore;
     private readonly BrainOptions _options;
     private readonly Serilog.ILogger _log = Log.ForContext<WakewordActivationHostedService>();
 
@@ -18,11 +20,13 @@ internal sealed class WakewordActivationHostedService : BackgroundService
         IAionaBrain brain,
         IWakewordWorker wakeword,
         IWorkerSupervisor supervisor,
+        WakewordAudioArchiveStore archiveStore,
         BrainOptions options)
     {
         _brain = brain;
         _wakeword = wakeword;
         _supervisor = supervisor;
+        _archiveStore = archiveStore;
         _options = options;
     }
 
@@ -36,14 +40,28 @@ internal sealed class WakewordActivationHostedService : BackgroundService
         }
 
         _log.Information(
-            "Starting wakeword activation listener (model={Model}, threshold={Threshold:F2})",
+            "Starting wakeword activation listener (model={Model}, threshold={Threshold:F2}, audioArchiveActive={ArchiveActive})",
             _options.WakewordModel,
-            _options.WakewordThreshold);
+            _options.WakewordThreshold,
+            _archiveStore.IsActive);
 
         await foreach (var detection in _wakeword.StreamActivationsAsync(stoppingToken))
         {
             try
             {
+                if (!string.IsNullOrWhiteSpace(detection.AudioArchivePath))
+                {
+                    _log.Information("Archived wakeword audio match: {AudioPath}", detection.AudioArchivePath);
+                }
+                else if (_archiveStore.IsActive)
+                {
+                    await _archiveStore.RecordWakewordMatchAsync(
+                        detection,
+                        _options,
+                        source: "wakeword_worker",
+                        cancellationToken: stoppingToken);
+                }
+
                 await _brain.HandleWakewordAsync(
                     detection.ModelId,
                     detection.Phrase,

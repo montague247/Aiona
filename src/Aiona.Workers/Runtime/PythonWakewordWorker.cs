@@ -150,6 +150,9 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IAsyncDisposable
         var modelsDir = Path.IsPathRooted(_options.ModelsDirectory)
             ? _options.ModelsDirectory
             : Path.Combine(_options.RepoRoot, _options.ModelsDirectory);
+        var archiveDir = Path.IsPathRooted(_options.ArchiveDirectory)
+            ? _options.ArchiveDirectory
+            : Path.Combine(_options.RepoRoot, _options.ArchiveDirectory);
 
         var startInfo = new ProcessStartInfo
         {
@@ -178,12 +181,19 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IAsyncDisposable
         startInfo.ArgumentList.Add(_options.NodeId);
         startInfo.ArgumentList.Add("--room");
         startInfo.ArgumentList.Add(_options.Room);
+        startInfo.ArgumentList.Add("--audio-archive");
+        startInfo.ArgumentList.Add(_options.ArchiveAudio ? "on" : "off");
+        startInfo.ArgumentList.Add("--archive-dir");
+        startInfo.ArgumentList.Add(archiveDir);
+        startInfo.ArgumentList.Add("--archive-pre-roll");
+        startInfo.ArgumentList.Add(_options.ArchivePreRollSeconds.ToString(CultureInfo.InvariantCulture));
 
         var existingPythonPath = Environment.GetEnvironmentVariable("PYTHONPATH");
         startInfo.Environment["PYTHONPATH"] = string.IsNullOrWhiteSpace(existingPythonPath)
             ? servicesDir
             : $"{servicesDir}{Path.PathSeparator}{existingPythonPath}";
         startInfo.Environment["PYTHONUNBUFFERED"] = "1";
+        startInfo.Environment["AIONA_ENV"] = _options.EnvironmentName;
 
         var process = new Process { StartInfo = startInfo };
         if (!process.Start())

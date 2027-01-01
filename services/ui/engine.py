@@ -60,6 +60,11 @@ from tts.chatterbox_engine import parse_chatterbox_voice_spec
 from ui.config import UiConfig, save_ui_config_updates
 from ui.ollama_client import OllamaClient
 from ui.stt import WhisperSttEngine
+from wakeword.audio_archive import (
+    AudioRingBuffer,
+    archive_wakeword_match,
+    resolve_audio_archive_enabled,
+)
 from wakeword.test_model import (
     CHUNK_SAMPLES as WAKEWORD_CHUNK_SAMPLES,
     download_wake_word_models,
@@ -1483,6 +1488,19 @@ class AionaUiEngine:
         max_seg_samples = int(MAX_SEGMENT_SECONDS * SAMPLE_RATE)
 
         ww_accum = np.empty(0, dtype=np.int16)
+        ww_archive_active = (
+            self.config.audio_archive.capture_wakeword_matches
+            and resolve_audio_archive_enabled(self.config.audio_archive.enabled)
+        )
+        ww_ring_buffer = (
+            AudioRingBuffer(
+                sample_rate=SAMPLE_RATE,
+                chunk_samples=WAKEWORD_CHUNK_SAMPLES,
+                pre_roll_seconds=self.config.audio_archive.wakeword_pre_roll_seconds,
+            )
+            if ww_archive_active
+            else None
+        )
         last_live_eval = 0.0
         last_meter_push = 0.0
         was_active = self._mode == "active"
@@ -1544,6 +1562,8 @@ class AionaUiEngine:
                         while ww_accum.size >= WAKEWORD_CHUNK_SAMPLES:
                             ww_chunk = ww_accum[:WAKEWORD_CHUNK_SAMPLES]
                             ww_accum = ww_accum[WAKEWORD_CHUNK_SAMPLES:]
+                            if ww_ring_buffer is not None:
+                                ww_ring_buffer.append(ww_chunk)
                             if self._wakeword_model is None:
                                 continue
                             preds = self._wakeword_model.predict(
@@ -1555,6 +1575,24 @@ class AionaUiEngine:
                             if score >= self.config.wakeword.threshold:
                                 self._wakeword_model.reset()
                                 ww_accum = np.empty(0, dtype=np.int16)
+                                if ww_ring_buffer is not None:
+                                    try:
+                                        archived = archive_wakeword_match(
+                                            ww_ring_buffer.snapshot(),
+                                            archive_dir=self.config.audio_archive.archive_dir,
+                                            model_id=self._wakeword_name,
+                                            phrase=self._wakeword_display,
+                                            score=score,
+                                            threshold=self.config.wakeword.threshold,
+                                            debounce_seconds=self.config.wakeword.debounce_seconds,
+                                            source="ui_engine",
+                                            sample_rate=SAMPLE_RATE,
+                                            channels=CHANNELS,
+                                        )
+                                        self.add_log("wakeword", f"Archived match audio: {archived.wav_path.name}")
+                                    except Exception as exc:
+                                        self.add_log("wakeword", f"Audio archive write failed: {exc}", level="warn")
+                                    ww_ring_buffer.clear()
                                 self.add_log(
                                     "wakeword",
                                     f"Detected '{self._wakeword_display}' (score={score:.3f}).",

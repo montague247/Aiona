@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Aiona.Core.Config;
 
 /// <summary>Root runtime configuration for Aiona.Brain and Aiona.Host.</summary>
@@ -21,4 +23,5 @@ public sealed record BrainOptions(
     double WakewordThreshold = 0.5,
     double WakewordDebounceSeconds = 2.0,
     string NodeId = "local",
-    string Room = "default");
+    string Room = "default",
+    [property: JsonPropertyName("audio_archive")] AudioArchiveOptions? AudioArchive = null);

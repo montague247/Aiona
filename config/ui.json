@@ -16,6 +16,12 @@
     "threshold": 0.5,
     "debounce_seconds": 2.0
   },
+  "audio_archive": {
+    "enabled": null,
+    "archive_dir": "data/audio_archive",
+    "capture_wakeword_matches": true,
+    "wakeword_pre_roll_seconds": 2.0
+  },
   "speaker": {
     "model": "wespeaker-resnet34-lm",
     "models_dir": "models/speaker",

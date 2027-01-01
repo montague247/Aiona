@@ -46,6 +46,14 @@ class WakewordConfig:
 
 
 @dataclass(frozen=True)
+class AudioArchiveConfig:
+    enabled: Optional[bool] = None
+    archive_dir: Path = REPO_ROOT / "data" / "audio_archive"
+    capture_wakeword_matches: bool = True
+    wakeword_pre_roll_seconds: float = 2.0
+
+
+@dataclass(frozen=True)
 class SpeakerConfig:
     model: str = "wespeaker-resnet34-lm"
     models_dir: Path = REPO_ROOT / "models" / "speaker"
@@ -150,6 +158,7 @@ class UiConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     session: SessionConfig = field(default_factory=SessionConfig)
     wakeword: WakewordConfig = field(default_factory=WakewordConfig)
+    audio_archive: AudioArchiveConfig = field(default_factory=AudioArchiveConfig)
     speaker: SpeakerConfig = field(default_factory=SpeakerConfig)
     stt: SttConfig = field(default_factory=SttConfig)
     assistant: AssistantConfig = field(default_factory=AssistantConfig)
@@ -177,6 +186,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
     srv = _section(raw, "server")
     ses = _section(raw, "session")
     wk = _section(raw, "wakeword")
+    arch = _section(raw, "audio_archive")
     spk = _section(raw, "speaker")
     stt = _section(raw, "stt")
     asst = _section(raw, "assistant")
@@ -244,6 +254,12 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             models_dir=resolve_repo_path(wk.get("models_dir", "models/wakeword")),
             threshold=float(wk.get("threshold", 0.5)),
             debounce_seconds=float(wk.get("debounce_seconds", 2.0)),
+        ),
+        audio_archive=AudioArchiveConfig(
+            enabled=arch["enabled"] if isinstance(arch.get("enabled"), bool) else None,
+            archive_dir=resolve_repo_path(arch.get("archive_dir", "data/audio_archive")),
+            capture_wakeword_matches=bool(arch.get("capture_wakeword_matches", True)),
+            wakeword_pre_roll_seconds=float(arch.get("wakeword_pre_roll_seconds", 2.0)),
         ),
         speaker=SpeakerConfig(
             model=str(spk.get("model", "wespeaker-resnet34-lm")),

@@ -390,6 +390,8 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `POST /api/chat` | Submits a text prompt to `AionaBrainEngine` (requires Ollama at `OllamaBaseUrl`). JSON body: `{"text": "...", "language": "en"}` (`language` optional). |
 | `POST /api/wakeword` | Triggers wakeword activation programmatically (or from remote nodes). Optional JSON body: `{"phrase": "aiona", "modelId": "aiona", "score": 0.95, "trailingUtterance": "Hey Aiona, what time is it?"}`; returns `WakewordActivationResponse` (`state` and optional `turn`). |
 | `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
+| `GET /api/audio-archive` | Returns Audio Archive status (`active`, resolved `environment`, `archiveDirectory`, `entryCount`, `totalBytes`). |
+| `GET /api/audio-archive/recent` | Lists recent archived wake-word match metadata entries (`?limit=20`, up to `100`). |
 | `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`). |
 | `GET /api/workers` | Lists supervised worker statuses (`WorkerHealthStatus`) and platform-specific IPC endpoints. |
 | `GET /api/registry` | Returns the loaded `AiRegistryDocument`. |
@@ -403,9 +405,18 @@ curl -s http://127.0.0.1:8765/healthz
 curl -s http://127.0.0.1:8765/api/state
 curl -s -X POST http://127.0.0.1:8765/api/mode -H "Content-Type: application/json" -d '{"mode":"ActiveListening"}'
 curl -s -X POST http://127.0.0.1:8765/api/wakeword -H "Content-Type: application/json" -d '{"phrase":"aiona","score":0.95}'
+curl -s http://127.0.0.1:8765/api/audio-archive
+curl -s http://127.0.0.1:8765/api/audio-archive/recent
 curl -s -X POST http://127.0.0.1:8765/api/chat -H "Content-Type: application/json" -d '{"text":"Hello Aiona, what OS are you running on?","language":"en"}'
 curl -N http://127.0.0.1:8765/api/events
 ```
+
+### Audio Archive (Matching Wake-Word Clips & Metadata)
+
+When enabled, Aiona keeps a bounded RAM pre-roll buffer and saves only audio segments + JSON metadata when a wake word matches (`score >= threshold`), under `data/audio_archive/wakeword/<YYYY-MM-DD>/<event_id>.{wav,json}` (gitignored via `data/`).
+
+- **Environment default (`enabled: null`)**: Automatically **active (`true`) in DEV** (`ASPNETCORE_ENVIRONMENT=Development`, `DOTNET_ENVIRONMENT=Development`, or `AIONA_ENV=dev`, including `dotnet run` via [launchSettings.json](src/Aiona.Host/Properties/launchSettings.json)) and **inactive (`false`) otherwise** (such as published binaries / `Production`).
+- **Explicit configuration**: Override `audio_archive` in [config/ui.json](config/ui.json) or `config/aiona.brain.json` (`"enabled": true | false`, `"archive_dir"`, `"capture_wakeword_matches"`, `"wakeword_pre_roll_seconds"`, `"max_retention_days"`), or pass `--audio-archive auto|on|off`, `--archive-dir`, and `--archive-pre-roll` to `services/wakeword`.
 
 ---
 

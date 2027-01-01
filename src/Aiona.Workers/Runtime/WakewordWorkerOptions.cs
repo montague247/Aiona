@@ -8,4 +8,8 @@ public sealed record WakewordWorkerOptions(
     double Threshold = 0.5,
     double DebounceSeconds = 2.0,
     string NodeId = "local",
-    string Room = "default");
+    string Room = "default",
+    bool ArchiveAudio = false,
+    string ArchiveDirectory = "data/audio_archive",
+    double ArchivePreRollSeconds = 2.0,
+    string EnvironmentName = "Production");

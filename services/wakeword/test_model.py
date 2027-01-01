@@ -212,12 +212,31 @@ def wait_for_wake_word(
     debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
     device: Optional[int | str] = None,
     continuous: bool = False,
+    audio_archive: str | bool = "auto",
+    archive_dir: Path = REPO_ROOT / "data" / "audio_archive",
+    archive_pre_roll_seconds: float = 2.0,
 ) -> Optional[float]:
     """Listen to the microphone until the configured wake word is detected.
 
     Returns the confidence score of the detection in single-shot mode, or None
     when stopped via KeyboardInterrupt.
     """
+    from wakeword.audio_archive import (
+        AudioRingBuffer,
+        archive_wakeword_match,
+        resolve_audio_archive_enabled,
+    )
+
+    archive_enabled = resolve_audio_archive_enabled(audio_archive)
+    ring_buffer = (
+        AudioRingBuffer(
+            sample_rate=SAMPLE_RATE,
+            chunk_samples=CHUNK_SAMPLES,
+            pre_roll_seconds=archive_pre_roll_seconds,
+        )
+        if archive_enabled
+        else None
+    )
     print(f"Listening for '{display_name}'... (Press Ctrl+C to stop)", flush=True)
 
     with sd.InputStream(
@@ -233,6 +252,9 @@ def wait_for_wake_word(
                 print("Warning: audio input buffer overflowed.", file=sys.stderr, flush=True)
 
             audio_chunk = np.asarray(frames[:, 0], dtype=np.int16)
+            if ring_buffer is not None:
+                ring_buffer.append(audio_chunk)
+
             predictions = model.predict(
                 audio_chunk,
                 threshold={model_key: threshold},
@@ -245,6 +267,21 @@ def wait_for_wake_word(
                     detected_label = (
                         display_name if label == model_key else _format_model_name(label)
                     )
+                    if ring_buffer is not None:
+                        archived = archive_wakeword_match(
+                            ring_buffer.snapshot(),
+                            archive_dir=archive_dir,
+                            model_id=model_key,
+                            phrase=detected_label,
+                            score=score,
+                            threshold=threshold,
+                            debounce_seconds=debounce_seconds,
+                            source="wakeword_cli",
+                            sample_rate=SAMPLE_RATE,
+                            channels=CHANNELS,
+                        )
+                        ring_buffer.clear()
+                        print(f"Archived match audio: {archived.wav_path}", flush=True)
                     print(f"Detected '{detected_label}' (score={score:.3f})", flush=True)
                     if not continuous:
                         return score
@@ -324,6 +361,24 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Exit worker mode cleanly when stdin reaches EOF (used by parent supervisors)",
     )
+    parser.add_argument(
+        "--audio-archive",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Archive matching wake-word audio clips and metadata (auto=active only in dev env)",
+    )
+    parser.add_argument(
+        "--archive-dir",
+        type=Path,
+        default=REPO_ROOT / "data" / "audio_archive",
+        help="Root directory for archived matched audio clips and metadata",
+    )
+    parser.add_argument(
+        "--archive-pre-roll",
+        type=float,
+        default=2.0,
+        help="Seconds of pre-roll audio captured up to each wake-word match (default: 2.0)",
+    )
     return parser.parse_args(argv)
 
 
@@ -355,6 +410,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             node_id=args.node_id,
             room=args.room,
             exit_on_stdin_eof=args.exit_on_stdin_eof,
+            audio_archive=args.audio_archive,
+            archive_dir=args.archive_dir,
+            archive_pre_roll_seconds=args.archive_pre_roll,
         )
 
     try:
@@ -371,6 +429,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             debounce_seconds=args.debounce,
             device=device,
             continuous=args.continuous,
+            audio_archive=args.audio_archive,
+            archive_dir=args.archive_dir,
+            archive_pre_roll_seconds=args.archive_pre_roll,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
