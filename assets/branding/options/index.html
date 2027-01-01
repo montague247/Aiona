@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aiona — Brand, Logo &amp; Banner Comparison</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-page: #0a1217;
+      --bg-surface: #111c24;
+      --bg-elevated: #172630;
+      --bg-stage: #0d161c;
+      --border-subtle: #233847;
+      --text-primary: #ebf3f7;
+      --text-secondary: #a1bac7;
+      --text-muted: #76919f;
+      --accent: #54c7bc;
+      --accent-sage: #67d9a6;
+      --accent-indigo: #88a7f2;
+      --accent-gold: #ebb35e;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-block-size: 100svh;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(84, 199, 188, 0.12), transparent 42%),
+        radial-gradient(circle at 88% 8%, rgba(136, 167, 242, 0.10), transparent 38%),
+        var(--bg-page);
+      color: var(--text-primary);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      padding: 2rem clamp(1rem, 3vw, 2.5rem) 4rem;
+    }
+
+    .page {
+      max-inline-size: 1320px;
+      margin-inline: auto;
+      display: grid;
+      gap: 2.25rem;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      justify-content: space-between;
+      gap: 1.25rem;
+      padding-block-end: 1.25rem;
+      border-block-end: 1px solid var(--border-subtle);
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: clamp(1.55rem, 2.8vw, 2.15rem);
+      letter-spacing: -0.02em;
+    }
+
+    .topbar p {
+      margin: 0.35rem 0 0;
+      color: var(--text-secondary);
+      max-inline-size: 62ch;
+    }
+
+    .stage-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+    }
+
+    .stage-switcher span {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      padding-inline: 0.65rem 0.35rem;
+    }
+
+    .stage-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .stage-btn[aria-pressed="true"] {
+      background: var(--bg-elevated);
+      color: var(--accent);
+      outline: 1px solid rgba(84, 199, 188, 0.45);
+    }
+
+    .stage-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Section headings */
+    .section {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: 0.01em;
+    }
+
+    .section-head p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    /* Choice grids */
+    .grid-logos {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+    }
+
+    .grid-banners {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 1rem;
+    }
+
+    .grid-terminal {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1rem;
+    }
+
+    /* Card Component (modern-web-guidance: choice card with 2px transparent border & :has(:checked)) */
+    label.card {
+      container-type: inline-size;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      gap: 0.75rem;
+      padding: 1rem;
+      background: var(--bg-surface);
+      border: 2px solid transparent;
+      border-radius: var(--radius-lg);
+      box-shadow: inset 0 0 0 1px var(--border-subtle);
+      cursor: pointer;
+      position: relative;
+      transition: background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+    }
+
+    label.card:hover {
+      background: var(--bg-elevated);
+    }
+
+    label.card:has(> input:checked) {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(84, 199, 188, 0.09), rgba(23, 38, 48, 0.95));
+      box-shadow: 0 0 0 1px rgba(84, 199, 188, 0.25);
+    }
+
+    label.card:has(> input:focus-visible) {
+      outline: 2px solid var(--accent-indigo);
+      outline-offset: 2px;
+    }
+
+    .card-radio {
+      position: absolute;
+      inset-block-start: 0.9rem;
+      inset-inline-end: 0.9rem;
+      inline-size: 1.15rem;
+      block-size: 1.15rem;
+      accent-color: var(--accent);
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .card-media {
+      background: var(--bg-stage);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-md);
+      padding: 0.85rem;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      transition: background-color 150ms ease;
+    }
+
+    body[data-stage="light"] .card-media {
+      background: #eef3f6;
+      border-color: #d2dee5;
+    }
+
+    body[data-stage="midnight"] .card-media {
+      background: #05080b;
+    }
+
+    .card-media.logo-frame img {
+      inline-size: min(190px, 100%);
+      aspect-ratio: 1;
+      object-fit: contain;
+      border-radius: 18px;
+      display: block;
+    }
+
+    .card-media.banner-frame img {
+      inline-size: 100%;
+      aspect-ratio: 1280 / 420;
+      object-fit: contain;
+      border-radius: 10px;
+      display: block;
+    }
+
+    .card-media.banner-frame.raster img {
+      object-fit: cover;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding-inline-end: 1.8rem;
+    }
+
+    .card-head h3 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      background: rgba(84, 199, 188, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(84, 199, 188, 0.3);
+    }
+
+    .badge.raster {
+      background: rgba(235, 179, 94, 0.14);
+      color: var(--accent-gold);
+      border-color: rgba(235, 179, 94, 0.32);
+    }
+
+    .card p {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+
+    .card-file {
+      font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, monospace;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    /* Terminal Banner Cards */
+    .ascii-preview {
+      margin: 0;
+      padding: 0.9rem;
+      border-radius: var(--radius-md);
+      background: #070d12;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #8ff5e3;
+      font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+      font-size: clamp(0.62rem, 1.8cqi, 0.76rem);
+      line-height: 1.28;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    /* Side-by-side Favicon scale check inside each logo card footer */
+    .scale-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-block-start: 0.35rem;
+      border-block-start: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .scale-icons {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .scale-icons img:first-child {
+      inline-size: 32px;
+      block-size: 32px;
+      border-radius: 7px;
+    }
+
+    .scale-icons img:last-child {
+      inline-size: 16px;
+      block-size: 16px;
+      border-radius: 4px;
+    }
+
+    /* Builder / Prompt Composer Panel */
+    .composer {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.35rem;
+      display: grid;
+      gap: 1.15rem;
+    }
+
+    .composer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.25rem;
+    }
+
+    fieldset {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      display: grid;
+      gap: 0.55rem;
+      align-content: start;
+    }
+
+    legend {
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin-block-end: 0.35rem;
+      color: var(--text-primary);
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .check-row input {
+      inline-size: 1.05rem;
+      block-size: 1.05rem;
+      accent-color: var(--accent);
+    }
+
+    .notes-input {
+      inline-size: 100%;
+      min-block-size: 6.2rem;
+      resize: vertical;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-stage);
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 0.9rem;
+      padding: 0.75rem 0.9rem;
+    }
+
+    .notes-input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .prompt-wrap {
+      display: grid;
+      gap: 0.65rem;
+    }
+
+    .prompt-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .prompt-bar strong {
+      font-size: 0.98rem;
+    }
+
+    .copy {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .copy-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-inline-size: 24px;
+      min-block-size: 38px;
+      padding: 0.5rem 1rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(84, 199, 188, 0.5);
+      background: linear-gradient(135deg, rgba(84, 199, 188, 0.22), rgba(103, 217, 166, 0.16));
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .copy-button:hover {
+      background: linear-gradient(135deg, rgba(84, 199, 188, 0.34), rgba(103, 217, 166, 0.26));
+    }
+
+    .copy-button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .copy-button .icon-check {
+      display: none;
+    }
+
+    .copy-button[data-copied] .icon-copy {
+      display: none;
+    }
+
+    .copy-button[data-copied] .icon-check {
+      display: inline;
+      color: var(--accent-sage);
+    }
+
+    .copy-button[data-failed] {
+      border-color: #ee7d7d;
+    }
+
+    .tip {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--accent-sage);
+      opacity: 0;
+      transition: opacity 150ms ease;
+      white-space: nowrap;
+    }
+
+    .copy-button[data-copied] + .tip,
+    .copy-button[data-failed] + .tip {
+      opacity: 1;
+    }
+
+    .copy-button[data-failed] + .tip {
+      color: #ee7d7d;
+    }
+
+    .prompt-output {
+      margin: 0;
+      padding: 1rem 1.1rem;
+      border-radius: var(--radius-md);
+      background: #070d12;
+      border: 1px solid var(--border-subtle);
+      color: #e4eff5;
+      font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, monospace;
+      font-size: 0.86rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .preset-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-stage);
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 0.82rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      color: var(--text-primary);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body data-stage="dark">
+  <main class="page">
+    <header class="topbar">
+      <div>
+        <h1>Aiona Brand Comparison</h1>
+        <p>Compare vector SVGs, high-resolution artwork concepts, and terminal banners side by side. Select one from each group below to generate your ready-to-paste implementation prompt.</p>
+      </div>
+      <div class="stage-switcher" role="group" aria-label="Preview backdrop contrast">
+        <span>Preview backdrop</span>
+        <button type="button" class="stage-btn" data-stage-btn="dark" aria-pressed="true">Slate</button>
+        <button type="button" class="stage-btn" data-stage-btn="midnight" aria-pressed="false">Midnight</button>
+        <button type="button" class="stage-btn" data-stage-btn="light" aria-pressed="false">Light</button>
+      </div>
+    </header>
+
+    <!-- Quick matching presets -->
+    <section class="section" aria-label="Quick matching sets">
+      <div class="section-head">
+        <h2>Quick Match Sets</h2>
+        <p>Apply a cohesive family across logo, banner, and terminal, or mix &amp; match individually below.</p>
+      </div>
+      <div class="preset-row">
+        <button type="button" class="preset-btn" data-preset="corona-svg">Set 1: Corona Orbit (SVG)</button>
+        <button type="button" class="preset-btn" data-preset="corona-hybrid">Hybrid: Corona Orbit Artwork + Luminous Cipher Banner</button>
+        <button type="button" class="preset-btn" data-preset="cipher-svg">Set 2: Luminous Cipher (SVG)</button>
+        <button type="button" class="preset-btn" data-preset="sovereign-hybrid">Set 3: Astral Sovereign (Artwork + SVG Banner)</button>
+        <button type="button" class="preset-btn" data-preset="monolith-svg">Set 4: Minimal Monolith (SVG)</button>
+      </div>
+    </section>
+
+    <!-- 1. Logos & App Icons -->
+    <section class="section" aria-labelledby="logos-heading">
+      <div class="section-head">
+        <h2 id="logos-heading">1. Logo / App Icon</h2>
+        <p>Includes 32 px and 16 px favicon scale previews.</p>
+      </div>
+      <div class="grid-logos">
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option1_corona_orbit_logo.svg" data-label="Option 1 — Corona Orbit (Vector SVG)" checked>
+          <div class="card-media logo-frame">
+            <img src="./option1_corona_orbit_logo.svg" alt="Option 1 Corona Orbit Vector Logo">
+          </div>
+          <div class="card-head">
+            <h3>1A. Corona Orbit</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Teal-to-sage Ω ring around an Α apex enclosing a luminous I/O node, aligned with the UI voice corona palette.</p>
+          <div class="scale-strip">
+            <span class="card-file">option1_corona_orbit_logo.svg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option1_corona_orbit_logo.svg" alt="">
+              <img src="./option1_corona_orbit_logo.svg" alt="">
+            </span>
+          </div>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option1_corona_orbit_preview.jpg" data-label="Option 1B — Corona Orbit (High-Res Emblem Artwork)">
+          <div class="card-media logo-frame">
+            <img src="./option1_corona_orbit_preview.jpg" alt="Option 1B Corona Orbit Rendered Emblem">
+          </div>
+          <div class="card-head">
+            <h3>1B. Corona Orbit Artwork</h3>
+            <span class="badge raster">JPG</span>
+          </div>
+          <p>Seamless Ω-to-Α spearhead silhouette with vertical I/O pulse core and concentric voice corona ripples.</p>
+          <div class="scale-strip">
+            <span class="card-file">option1_corona_orbit_preview.jpg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option1_corona_orbit_preview.jpg" alt="">
+              <img src="./option1_corona_orbit_preview.jpg" alt="">
+            </span>
+          </div>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option2_luminous_cipher_logo.svg" data-label="Option 2 — Luminous Cipher (Vector SVG)">
+          <div class="card-media logo-frame">
+            <img src="./option2_luminous_cipher_logo.svg" alt="Option 2 Luminous Cipher Vector Logo">
+          </div>
+          <div class="card-head">
+            <h3>2. Luminous Cipher</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Geometric A–I–O glyph triad in cyan &amp; indigo with a return arc linking Ω back to Α.</p>
+          <div class="scale-strip">
+            <span class="card-file">option2_luminous_cipher_logo.svg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option2_luminous_cipher_logo.svg" alt="">
+              <img src="./option2_luminous_cipher_logo.svg" alt="">
+            </span>
+          </div>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option3_astral_sovereign_logo.svg" data-label="Option 3A — Astral Sovereign (Vector SVG)">
+          <div class="card-media logo-frame">
+            <img src="./option3_astral_sovereign_logo.svg" alt="Option 3A Astral Sovereign Vector Logo">
+          </div>
+          <div class="card-head">
+            <h3>3A. Astral Sovereign</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Warm gold Ω ring intersecting a teal Α delta pierced by a crisp white/teal I/O aperture.</p>
+          <div class="scale-strip">
+            <span class="card-file">option3_astral_sovereign_logo.svg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option3_astral_sovereign_logo.svg" alt="">
+              <img src="./option3_astral_sovereign_logo.svg" alt="">
+            </span>
+          </div>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option3_astral_sovereign_preview.jpg" data-label="Option 3B — Astral Sovereign (High-Res Emblem Artwork)">
+          <div class="card-media logo-frame">
+            <img src="./option3_astral_sovereign_preview.jpg" alt="Option 3B Astral Sovereign Rendered Emblem">
+          </div>
+          <div class="card-head">
+            <h3>3B. Astral Sovereign Artwork</h3>
+            <span class="badge raster">JPG</span>
+          </div>
+          <p>Fine double-line architectural gold Ω + Α geometry symmetrically bisected by a sea-teal I/O ring axis.</p>
+          <div class="scale-strip">
+            <span class="card-file">option3_astral_sovereign_preview.jpg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option3_astral_sovereign_preview.jpg" alt="">
+              <img src="./option3_astral_sovereign_preview.jpg" alt="">
+            </span>
+          </div>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="logo" value="option4_minimal_monolith_logo.svg" data-label="Option 4 — Minimal Monolith (Vector SVG)">
+          <div class="card-media logo-frame">
+            <img src="./option4_minimal_monolith_logo.svg" alt="Option 4 Minimal Monolith Vector Logo">
+          </div>
+          <div class="card-head">
+            <h3>4. Minimal Monolith</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>High-contrast architectural monochrome mark engineered for maximum legibility down to 16 px favicons.</p>
+          <div class="scale-strip">
+            <span class="card-file">option4_minimal_monolith_logo.svg</span>
+            <span class="scale-icons" aria-hidden="true">
+              <img src="./option4_minimal_monolith_logo.svg" alt="">
+              <img src="./option4_minimal_monolith_logo.svg" alt="">
+            </span>
+          </div>
+        </label>
+      </div>
+    </section>
+
+    <!-- 2. Hero Banners -->
+    <section class="section" aria-labelledby="banners-heading">
+      <div class="section-head">
+        <h2 id="banners-heading">2. Hero / README Banner</h2>
+        <p>Wide header art for README, docs, and web surfaces.</p>
+      </div>
+      <div class="grid-banners">
+        <label class="card">
+          <input class="card-radio" type="radio" name="banner" value="option1_corona_orbit_banner.svg" data-label="Banner 1 — Corona Orbit (Vector SVG)" checked>
+          <div class="card-media banner-frame">
+            <img src="./option1_corona_orbit_banner.svg" alt="Option 1 Corona Orbit Vector Banner">
+          </div>
+          <div class="card-head">
+            <h3>1. Corona Orbit Banner</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Teal-sage AI highlight, harmonic corona rings on the right, and subtle Ω-to-Α resonance arc.</p>
+          <span class="card-file">option1_corona_orbit_banner.svg</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="banner" value="option2_luminous_cipher_banner.svg" data-label="Banner 2A — Luminous Cipher (Vector SVG)">
+          <div class="card-media banner-frame">
+            <img src="./option2_luminous_cipher_banner.svg" alt="Option 2A Luminous Cipher Vector Banner">
+          </div>
+          <div class="card-head">
+            <h3>2A. Luminous Cipher Banner</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Structured dark blueprint grid paired with glowing A–I–O–N–A letter color-coding and resonance arc.</p>
+          <span class="card-file">option2_luminous_cipher_banner.svg</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="banner" value="option2_luminous_cipher_banner_preview.jpg" data-label="Banner 2B — Luminous Cipher (Aurora Artwork)">
+          <div class="card-media banner-frame raster">
+            <img src="./option2_luminous_cipher_banner_preview.jpg" alt="Option 2B Luminous Cipher Aurora Banner">
+          </div>
+          <div class="card-head">
+            <h3>2B. Luminous Cipher Aurora</h3>
+            <span class="badge raster">JPG</span>
+          </div>
+          <p>Glowing AI + I/O gate wordmark with α/Ω wave nodes and flowing cyan-indigo voice aurora ribbons.</p>
+          <span class="card-file">option2_luminous_cipher_banner_preview.jpg</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="banner" value="option3_astral_sovereign_banner.svg" data-label="Banner 3 — Astral Sovereign (Vector SVG)">
+          <div class="card-media banner-frame">
+            <img src="./option3_astral_sovereign_banner.svg" alt="Option 3 Astral Sovereign Vector Banner">
+          </div>
+          <div class="card-head">
+            <h3>3. Astral Sovereign Banner</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Editorial gold serif AIONA wordmark framed by a warm metallic hairline and geometric emblem.</p>
+          <span class="card-file">option3_astral_sovereign_banner.svg</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="banner" value="option4_minimal_monolith_banner.svg" data-label="Banner 4 — Minimal Monolith (Vector SVG)">
+          <div class="card-media banner-frame">
+            <img src="./option4_minimal_monolith_banner.svg" alt="Option 4 Minimal Monolith Vector Banner">
+          </div>
+          <div class="card-head">
+            <h3>4. Minimal Monolith Banner</h3>
+            <span class="badge">SVG</span>
+          </div>
+          <p>Clean high-contrast monochrome developer-framework banner with teal accent.</p>
+          <span class="card-file">option4_minimal_monolith_banner.svg</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 3. Terminal BANNER -->
+    <section class="section" aria-labelledby="terminal-heading">
+      <div class="section-head">
+        <h2 id="terminal-heading">3. Terminal <code>BANNER</code> (for <code>activate_env.sh</code>)</h2>
+        <p>Displayed when activating the shell environment.</p>
+      </div>
+      <div class="grid-terminal">
+        <label class="card">
+          <input class="card-radio" type="radio" name="terminal" value="T1" data-label="T1 — Corona Orbit Emblem + ASCII Wordmark" checked>
+          <pre class="ascii-preview">       ╭─────────╮
+     ╭─┤  ╱╲     ├─╮        ___  _
+     │ │ ╱│╲    │ │       / _ \(_) ___  _ __   __ _
+     │ │╱ ● ╲   │ │      |  _  | |/ _ \| '_ \ / _` |
+     ╰─┴─────┴──┴─╯      | | | | | (_) | | | | (_| |
+     ═══╝     ╚═══        \_| |_/_|\___/|_| |_|\__,_|</pre>
+          <div class="card-head">
+            <h3>T1. Corona Orbit</h3>
+          </div>
+          <p>Adds the geometric Ω/Α/I/O emblem beside the existing ASCII wordmark.</p>
+          <span class="card-file">terminal_banner_options.txt → OPTION T1</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="terminal" value="T2" data-label="T2 — Luminous Cipher Boxed AIONA">
+          <pre class="ascii-preview">    ╔══════════════════════════════════════════════════════╗
+    ║     ___    ___    ___    _   _    ___                ║
+    ║    / _ \  |_ _|  / _ \  | \ | |  / _ \               ║
+    ║   | |_| |  | |  | | | | |  \| | | |_| |              ║
+    ║   |_| |_| |___|  \___/  |_|\__| |_| |_|              ║
+    ╚══════════════════════════════════════════════════════╝</pre>
+          <div class="card-head">
+            <h3>T2. Luminous Cipher</h3>
+          </div>
+          <p>Framed uppercase block lettering in double-line box borders.</p>
+          <span class="card-file">terminal_banner_options.txt → OPTION T2</span>
+        </label>
+
+        <label class="card">
+          <input class="card-radio" type="radio" name="terminal" value="T3" data-label="T3 — Clean Minimal Wordmark">
+          <pre class="ascii-preview">   ___  _
+  / _ \(_) ___  _ __   __ _
+ |  _  | |/ _ \| '_ \ / _` |
+ | | | | | (_) | | | | (_| |
+ \_| |_/_|\___/|_| |_|\__,_|</pre>
+          <div class="card-head">
+            <h3>T3. Clean Minimal</h3>
+          </div>
+          <p>Keeps the compact existing ASCII Aiona wordmark cleanly.</p>
+          <span class="card-file">terminal_banner_options.txt → OPTION T3</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 4. Selection & Prompt Generator -->
+    <section class="composer" aria-labelledby="composer-heading">
+      <div class="section-head">
+        <h2 id="composer-heading">4. Apply Targets &amp; Final Prompt</h2>
+        <p>Updates live as you change choices. Copy and paste back into chat to apply everything cleanly.</p>
+      </div>
+
+      <div class="composer-grid">
+        <fieldset>
+          <legend>Where should these assets be applied?</legend>
+          <label class="check-row">
+            <input type="checkbox" name="target" value="assets/branding/ (promote chosen logo & banner as canonical logo + banner assets)" checked>
+            Promote to canonical <code>assets/branding/</code> &amp; clean up unused drafts
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="target" value="README.md (add hero banner at top)" checked>
+            <code>README.md</code> hero banner header
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="target" value="BANNER (update shell welcome banner)">
+            Terminal <code>BANNER</code> file (for <code>activate_env.sh</code>)
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="target" value="services/ui/web/ (favicon & header logo)" checked>
+            Web UI favicon &amp; header icon (<code>services/ui/web/</code>)
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="target" value="services/ui/desktop.py (PySide6 window icon)">
+            Desktop PySide6 window icon (<code>services/ui/desktop.py</code>)
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Additional adjustments (optional)</legend>
+          <label for="custom-notes" class="card-file">For example: convert chosen JPG to crisp SVG, tweak colors, keep light+dark variants...</label>
+          <textarea id="custom-notes" class="notes-input" placeholder="Optional tweaks (leave blank for exact selected assets)..."></textarea>
+        </fieldset>
+      </div>
+
+      <div class="prompt-wrap">
+        <div class="prompt-bar">
+          <strong>Generated Prompt</strong>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="final-prompt">
+              <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>Copy Prompt</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre><code id="final-prompt" class="prompt-output"></code></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const body = document.body;
+    const promptEl = document.getElementById('final-prompt');
+    const notesEl = document.getElementById('custom-notes');
+
+    // Stage backdrop switcher (Slate / Midnight / Light)
+    document.querySelectorAll('[data-stage-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-stage-btn');
+        body.setAttribute('data-stage', mode);
+        document.querySelectorAll('[data-stage-btn]').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+      });
+    });
+
+    // Quick preset selector
+    const PRESETS = {
+      'corona-svg': {
+        logo: 'option1_corona_orbit_logo.svg',
+        banner: 'option1_corona_orbit_banner.svg',
+        terminal: 'T1',
+      },
+      'corona-hybrid': {
+        logo: 'option1_corona_orbit_preview.jpg',
+        banner: 'option2_luminous_cipher_banner_preview.jpg',
+        terminal: 'T1',
+      },
+      'cipher-svg': {
+        logo: 'option2_luminous_cipher_logo.svg',
+        banner: 'option2_luminous_cipher_banner.svg',
+        terminal: 'T2',
+      },
+      'sovereign-hybrid': {
+        logo: 'option3_astral_sovereign_preview.jpg',
+        banner: 'option3_astral_sovereign_banner.svg',
+        terminal: 'T1',
+      },
+      'monolith-svg': {
+        logo: 'option4_minimal_monolith_logo.svg',
+        banner: 'option4_minimal_monolith_banner.svg',
+        terminal: 'T3',
+      },
+    };
+
+    document.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cfg = PRESETS[btn.getAttribute('data-preset')];
+        if (!cfg) return;
+        for (const [name, value] of Object.entries(cfg)) {
+          const input = document.querySelector(`input[name="${name}"][value="${value}"]`);
+          if (input) input.checked = true;
+        }
+        updatePrompt();
+      });
+    });
+
+    function getChecked(name) {
+      return document.querySelector(`input[name="${name}"]:checked`);
+    }
+
+    function updatePrompt() {
+      const logo = getChecked('logo');
+      const banner = getChecked('banner');
+      const terminal = getChecked('terminal');
+      const targets = Array.from(document.querySelectorAll('input[name="target"]:checked'))
+        .map((el) => `- ${el.value}`);
+      const notes = notesEl.value.trim();
+
+      const lines = [
+        'Use these selected Aiona branding options from assets/branding/options/:',
+        `- Logo / Icon: ${logo?.value} (${logo?.dataset.label})`,
+        `- Banner: ${banner?.value} (${banner?.dataset.label})`,
+        `- Terminal BANNER: ${terminal?.value} (${terminal?.dataset.label})`,
+      ];
+
+      if (targets.length > 0) {
+        lines.push('', 'Apply to:', ...targets);
+      }
+
+      if (notes) {
+        lines.push('', `Additional instructions: ${notes}`);
+      }
+
+      promptEl.textContent = lines.join('\n');
+    }
+
+    document.addEventListener('change', (event) => {
+      if (event.target.matches('input[name="logo"], input[name="banner"], input[name="terminal"], input[name="target"]')) {
+        updatePrompt();
+      }
+    });
+    notesEl.addEventListener('input', updatePrompt);
+    updatePrompt();
+
+    // Copy button (modern-web-guidance: Invoker Commands + CommandEvent fallback + legacyCopy fallback for file://)
+    const timers = new WeakMap();
+    let lastMessage = '';
+
+    function legacyCopy(text) {
+      const previousFocus = document.activeElement;
+      const field = Object.assign(document.createElement('textarea'), { value: text });
+      field.setAttribute('readonly', '');
+      field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+      document.body.append(field);
+      field.select();
+      try {
+        return document.execCommand('copy');
+      } finally {
+        field.remove();
+        previousFocus?.focus({ preventScroll: true });
+      }
+    }
+
+    function reportCopy(button, ok) {
+      const tip = button.nextElementSibling;
+      clearTimeout(timers.get(button));
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      let message = ok ? 'Copied' : 'Copy failed';
+      if (message === lastMessage) message += '\u00A0';
+      lastMessage = message;
+      tip.textContent = '';
+      void button.offsetWidth;
+      button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+      requestAnimationFrame(() => {
+        tip.textContent = message;
+      });
+      timers.set(button, setTimeout(() => {
+        button.removeAttribute('data-copied');
+        button.removeAttribute('data-failed');
+        tip.textContent = '';
+      }, 2000));
+    }
+
+    async function copyTargetText(button, target) {
+      const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
+      if (!text) return;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else if (!legacyCopy(text)) {
+          throw new Error('Clipboard unavailable');
+        }
+        reportCopy(button, true);
+      } catch {
+        try {
+          if (!legacyCopy(text)) throw new Error('Copy failed');
+          reportCopy(button, true);
+        } catch {
+          reportCopy(button, false);
+        }
+      }
+    }
+
+    document.addEventListener('command', (event) => {
+      if (event.command === '--copy' && event.target) {
+        copyTargetText(event.source, event.target);
+      }
+    }, true);
+
+    if (!('CommandEvent' in window)) {
+      document.addEventListener('click', (event) => {
+        if (event.defaultPrevented) return;
+        const button = event.target.closest('button[command="--copy"]');
+        if (!button) return;
+        const target = document.getElementById(button.getAttribute('commandfor'));
+        if (target) copyTargetText(button, target);
+      });
+    }
+  </script>
+</body>
+</html>
