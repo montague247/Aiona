@@ -17,6 +17,7 @@ namespace Aiona.Host;
 [JsonSerializable(typeof(WakewordActivationResponse))]
 [JsonSerializable(typeof(SpeakerRegisterHttpRequest))]
 [JsonSerializable(typeof(SttTranscriptHttpRequest))]
+[JsonSerializable(typeof(SttTranscriptResult))]
 [JsonSerializable(typeof(ToolResult))]
 [JsonSerializable(typeof(MemoryRecallHttpRequest))]
 [JsonSerializable(typeof(HostHealthDto))]

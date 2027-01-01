@@ -149,7 +149,7 @@ Aiona/
 │   ├── ai_registry.json         # [Implemented] Sanitized catalog of 13 providers, 145 models & 10 routing roles
 │   ├── ui.json                  # [Implemented] Testing UI, audio pipeline & `audio_archive` config
 │   ├── wakeword_training.json   # [Implemented] Global & multi-language wake-word training configuration
-│   └── aiona.brain.json         # [Optional override] Unified Brain root config (falls back to ui.json/defaults)
+│   └── aiona.json               # [Optional override] Unified Brain root config (falls back to ui.json/defaults)
 └── docs/
     ├── ARCHITECTURE.md
     ├── MEMORY.md

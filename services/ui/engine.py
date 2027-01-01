@@ -60,7 +60,7 @@ from tts.speak import (
 from tts.chatterbox_engine import parse_chatterbox_voice_spec
 from ui.config import UiConfig, save_ui_config_updates
 from ui.ollama_client import OllamaClient
-from ui.stt import WhisperSttEngine
+from ui.stt import create_stt_engine
 from wakeword.audio_archive import (
     AudioRingBuffer,
     archive_utterance_match,
@@ -304,7 +304,7 @@ class AionaUiEngine:
         self._last_live_speaker: Optional[str] = None
 
         # STT / Ollama / TTS services
-        self._stt = WhisperSttEngine(
+        self._stt = create_stt_engine(
             model_id=config.stt.model,
             models_dir=config.stt.models_dir,
             language=config.stt.language,

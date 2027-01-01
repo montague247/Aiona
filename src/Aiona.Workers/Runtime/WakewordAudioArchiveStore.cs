@@ -228,7 +228,7 @@ public sealed class WakewordAudioArchiveStore
         {
             audioFileName = $"{eventId}.wav";
             var wavPath = Path.Combine(dayDir, audioFileName);
-            WritePcm16MonoWav(wavPath, pcm16Samples.Span, sampleRate);
+            PcmWavEncoder.WritePcm16MonoWavFile(wavPath, pcm16Samples.Span, sampleRate);
             numSamples = pcm16Samples.Length;
             durationSeconds = Math.Round((double)pcm16Samples.Length / Math.Max(1, sampleRate), 4);
             (rmsDbfs, peakDbfs) = ComputeLevelStats(pcm16Samples.Span);
@@ -291,39 +291,5 @@ public sealed class WakewordAudioArchiveStore
         var rmsDb = Math.Round(20.0 * Math.Log10(Math.Max(rms, 1e-6)), 2);
         var peakDb = Math.Round(20.0 * Math.Log10(Math.Max(maxAbs, 1e-6)), 2);
         return (rmsDb, peakDb);
-    }
-
-    private static void WritePcm16MonoWav(string path, ReadOnlySpan<short> samples, int sampleRate)
-    {
-        const short channels = 1;
-        const short bitsPerSample = 16;
-        const short blockAlign = channels * (bitsPerSample / 8);
-        var byteRate = sampleRate * blockAlign;
-        var dataSize = samples.Length * sizeof(short);
-
-        Span<byte> header = stackalloc byte[44];
-        Encoding.ASCII.GetBytes("RIFF", header[..4]);
-        BinaryPrimitives.WriteInt32LittleEndian(header[4..8], 36 + dataSize);
-        Encoding.ASCII.GetBytes("WAVE", header[8..12]);
-        Encoding.ASCII.GetBytes("fmt ", header[12..16]);
-        BinaryPrimitives.WriteInt32LittleEndian(header[16..20], 16);
-        BinaryPrimitives.WriteInt16LittleEndian(header[20..22], 1);
-        BinaryPrimitives.WriteInt16LittleEndian(header[22..24], channels);
-        BinaryPrimitives.WriteInt32LittleEndian(header[24..28], sampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(header[28..32], byteRate);
-        BinaryPrimitives.WriteInt16LittleEndian(header[32..34], blockAlign);
-        BinaryPrimitives.WriteInt16LittleEndian(header[34..36], bitsPerSample);
-        Encoding.ASCII.GetBytes("data", header[36..40]);
-        BinaryPrimitives.WriteInt32LittleEndian(header[40..44], dataSize);
-
-        using var fs = File.Create(path);
-        fs.Write(header);
-
-        Span<byte> sampleBuf = stackalloc byte[2];
-        for (var i = 0; i < samples.Length; i++)
-        {
-            BinaryPrimitives.WriteInt16LittleEndian(sampleBuf, samples[i]);
-            fs.Write(sampleBuf);
-        }
     }
 }

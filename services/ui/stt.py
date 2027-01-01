@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import io
+import os
 from pathlib import Path
 import tarfile
 import threading
 import time
 from typing import Optional
+import wave
 
 import numpy as np
+import requests
 import sherpa_onnx
 
 from speaker.common import SAMPLE_RATE, download_file
 
 ASR_RELEASE_BASE_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 STT_MODELS: dict[str, str] = {
     "whisper-tiny": "sherpa-onnx-whisper-tiny.tar.bz2",
@@ -24,6 +29,55 @@ STT_MODELS: dict[str, str] = {
     "whisper-tiny.en": "sherpa-onnx-whisper-tiny.en.tar.bz2",
     "whisper-base.en": "sherpa-onnx-whisper-base.en.tar.bz2",
 }
+
+OPENAI_STT_MODELS: tuple[str, ...] = (
+    "gpt-transcribe",
+    "gpt-4o-transcribe",
+    "gpt-4o-mini-transcribe",
+    "whisper-1",
+)
+_OPENAI_STT_MODEL_SET = set(OPENAI_STT_MODELS)
+
+
+def is_openai_stt_model(model_id: str) -> bool:
+    """Return True when model_id selects an OpenAI cloud Audio Transcriptions model."""
+    raw = (model_id or "").strip().lower()
+    if raw.startswith(("openai:", "openai/")):
+        return True
+    return raw in _OPENAI_STT_MODEL_SET
+
+
+def normalize_openai_stt_model(model_id: str) -> str:
+    """Strip optional provider prefix and normalize an OpenAI STT model identifier."""
+    raw = (model_id or "").strip()
+    lower = raw.lower()
+    if lower.startswith("openai:"):
+        return raw[7:].strip() or "gpt-transcribe"
+    if lower.startswith("openai/"):
+        return raw[7:].strip() or "gpt-transcribe"
+    return raw or "gpt-transcribe"
+
+
+def list_supported_stt_models() -> list[str]:
+    """Return all supported local sherpa-onnx and OpenAI STT model IDs."""
+    return [*STT_MODELS.keys(), *OPENAI_STT_MODELS]
+
+
+def encode_pcm16_wav_bytes(samples_16k: np.ndarray, sample_rate: int = SAMPLE_RATE) -> bytes:
+    """Encode 1-D float32 or int16 mono audio samples into an in-memory WAV payload."""
+    arr = np.asarray(samples_16k).reshape(-1)
+    if np.issubdtype(arr.dtype, np.floating):
+        pcm16 = np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    else:
+        pcm16 = np.asarray(arr, dtype=np.int16)
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sample_rate))
+        wf.writeframes(pcm16.tobytes())
+    return buf.getvalue()
 
 
 @dataclass(frozen=True)
@@ -153,3 +207,116 @@ class WhisperSttEngine:
             audio_duration_sec=round(duration_sec, 3),
             inference_ms=elapsed_ms,
         )
+
+
+class OpenAiSttEngine:
+    """Speech-to-Text engine backed by OpenAI /audio/transcriptions API."""
+
+    def __init__(
+        self,
+        model_id: str = "gpt-transcribe",
+        language: str = "",
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        prompt: Optional[str] = None,
+        timeout_seconds: float = 60.0,
+    ) -> None:
+        self.model_id = normalize_openai_stt_model(model_id)
+        self.language = (language or "").strip()
+        self._explicit_api_key = api_key
+        self._base_url = (
+            base_url or os.environ.get("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL
+        ).rstrip("/")
+        self._prompt = prompt
+        self._timeout_seconds = float(timeout_seconds)
+
+    def _resolve_api_key(self) -> str:
+        key = (self._explicit_api_key or os.environ.get("OPENAI_API_KEY") or "").strip()
+        if not key:
+            raise RuntimeError(
+                f"OpenAI STT model '{self.model_id}' requires OPENAI_API_KEY to be set."
+            )
+        return key
+
+    def ensure_loaded(self) -> str:
+        """Validate OpenAI API key configuration and return normalized model ID."""
+        self._resolve_api_key()
+        return self.model_id
+
+    def transcribe(
+        self,
+        samples_16k: np.ndarray,
+        sample_rate: int = SAMPLE_RATE,
+        language_override: Optional[str] = None,
+    ) -> SttResult:
+        """Send 16 kHz audio as an in-memory WAV clip to OpenAI /audio/transcriptions."""
+        audio = np.ascontiguousarray(samples_16k, dtype=np.float32).reshape(-1)
+        duration_sec = audio.size / float(max(1, sample_rate))
+        if audio.size == 0:
+            return SttResult(text="", language=self.language, audio_duration_sec=0.0, inference_ms=0)
+
+        api_key = self._resolve_api_key()
+        wav_bytes = encode_pcm16_wav_bytes(audio, sample_rate=sample_rate)
+        effective_lang = (self.language if language_override is None else language_override or "").strip().lower()
+        response_format = "verbose_json" if self.model_id == "whisper-1" else "json"
+
+        form_data: dict[str, str] = {
+            "model": self.model_id,
+            "response_format": response_format,
+            "temperature": "0",
+        }
+        if effective_lang:
+            form_data["language"] = effective_lang
+        if self._prompt:
+            form_data["prompt"] = self._prompt
+
+        started = time.monotonic()
+        resp = requests.post(
+            f"{self._base_url}/audio/transcriptions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            files={"file": ("speech.wav", wav_bytes, "audio/wav")},
+            data=form_data,
+            timeout=self._timeout_seconds,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"OpenAI transcription failed ({resp.status_code}): {resp.text.strip()[:300]}"
+            )
+
+        payload = resp.json()
+        raw_text = str(payload.get("text") or "").strip()
+        detected_lang = str(payload.get("language") or effective_lang or "en").strip().lower()
+        elapsed_ms = int(round((time.monotonic() - started) * 1000))
+        return SttResult(
+            text=raw_text,
+            language=detected_lang,
+            audio_duration_sec=round(duration_sec, 3),
+            inference_ms=elapsed_ms,
+        )
+
+
+def create_stt_engine(
+    model_id: str,
+    models_dir: Path,
+    language: str = "",
+    language_candidates: str = "de,en",
+    num_threads: int = 4,
+    openai_api_key: Optional[str] = None,
+    openai_base_url: Optional[str] = None,
+) -> WhisperSttEngine | OpenAiSttEngine:
+    """Create either an OpenAI cloud STT engine or a local sherpa-onnx Whisper engine."""
+    if is_openai_stt_model(model_id):
+        return OpenAiSttEngine(
+            model_id=model_id,
+            language=language,
+            api_key=openai_api_key,
+            base_url=openai_base_url,
+        )
+
+    return WhisperSttEngine(
+        model_id=model_id,
+        models_dir=models_dir,
+        language=language,
+        language_candidates=language_candidates,
+        num_threads=num_threads,
+    )

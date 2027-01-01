@@ -3,7 +3,6 @@ using Aiona.Workers.Contracts;
 
 namespace Aiona.Workers.Json;
 
-/// <summary>AOT source-generated JSON serialization context for worker IPC and archive contracts.</summary>
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     WriteIndented = true,
@@ -13,4 +12,6 @@ namespace Aiona.Workers.Json;
 [JsonSerializable(typeof(AudioArchiveRecord))]
 [JsonSerializable(typeof(AudioArchiveStatus))]
 [JsonSerializable(typeof(PythonSpeakerRegistrationJsonResult))]
+[JsonSerializable(typeof(OpenAiTranscriptionResponse))]
+[JsonSerializable(typeof(SttTranscriptResult))]
 public sealed partial class AionaWorkersJsonContext : JsonSerializerContext;

@@ -33,8 +33,8 @@ public static class Program
         {
             var repoRoot = ResolveRepoRoot();
             var registryPath = ResolveExistingPath("config/ai_registry.json", repoRoot);
-            var brainCfgRel = File.Exists(Path.Combine(repoRoot, "config", "aiona.brain.json"))
-                ? "config/aiona.brain.json"
+            var brainCfgRel = File.Exists(Path.Combine(repoRoot, "config", "aiona.json"))
+                ? "config/aiona.json"
                 : "config/ui.json";
             var brainCfgPath = ResolveExistingPath(brainCfgRel, repoRoot) ?? Path.GetFullPath(brainCfgRel);
             var options = AiRegistryLoader.LoadBrainOptionsOrDefault(brainCfgPath);
@@ -113,6 +113,23 @@ public static class Program
 
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
             builder.Services.AddSingleton<ITtsWorker, InMemoryTtsWorker>();
+            var effectiveSttModel = options.SttModel;
+            if (OpenAiSttWorker.IsOpenAiSttModel(effectiveSttModel) && !options.AllowCloudFallback)
+            {
+                Log.Warning(
+                    "Configured STT model {SttModel} requires external cloud access, but AllowCloudFallback is false; falling back to local whisper-base.",
+                    effectiveSttModel);
+                effectiveSttModel = "whisper-base";
+            }
+
+            builder.Services.AddSingleton<ISttWorker>(sp =>
+                new OpenAiSttWorker(
+                    sp.GetRequiredService<HttpClient>(),
+                    new OpenAiSttOptions(
+                        ModelId: OpenAiSttWorker.IsOpenAiSttModel(effectiveSttModel)
+                            ? effectiveSttModel
+                            : "gpt-transcribe"),
+                    sp.GetRequiredService<IWorkerSupervisor>()));
             builder.Services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();
@@ -150,7 +167,7 @@ public static class Program
                         SpeakerThreshold: options.SpeakerThreshold,
                         SpeakerMinMargin: options.SpeakerMinMargin,
                         ContinuousListeningAfterWakeword: options.ContinuousListeningAfterWakeword,
-                        SttModel: options.SttModel,
+                        SttModel: effectiveSttModel,
                         SttLanguageCandidates: options.SttLanguageCandidates,
                         MinSpeechSeconds: options.SttMinSpeechSeconds,
                         MinSilenceSeconds: options.SttMinSilenceSeconds,
@@ -286,6 +303,82 @@ public static class Program
                 await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: "http_api", cancellationToken: ct);
                 var turn = await transcriptHandler.HandleTranscriptAsync(sttEvent, ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
+            });
+            app.MapPost("/api/stt/transcribe", async (
+                HttpRequest request,
+                ISttWorker sttWorker,
+                WakewordAudioArchiveStore archiveStore,
+                IVoiceTranscriptHandler transcriptHandler,
+                CancellationToken ct) =>
+            {
+                if (!options.AllowCloudFallback && sttWorker is OpenAiSttWorker)
+                {
+                    return Results.Text(
+                        "Cloud STT is disabled (AllowCloudFallback=false).",
+                        statusCode: StatusCodes.Status403Forbidden);
+                }
+
+                const int maxWavBytes = 25 * 1024 * 1024;
+                using var buffer = new MemoryStream();
+                if (request.HasFormContentType)
+                {
+                    var form = await request.ReadFormAsync(ct);
+                    var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+                    if (file is null || file.Length <= 0)
+                    {
+                        return Results.Text("Multipart upload requires a non-empty 'file' WAV payload.", statusCode: StatusCodes.Status400BadRequest);
+                    }
+
+                    if (file.Length > maxWavBytes)
+                    {
+                        return Results.Text("WAV payload exceeds 25 MiB limit.", statusCode: StatusCodes.Status413PayloadTooLarge);
+                    }
+
+                    await using var stream = file.OpenReadStream();
+                    await stream.CopyToAsync(buffer, ct);
+                }
+                else
+                {
+                    await request.Body.CopyToAsync(buffer, ct);
+                    if (buffer.Length == 0)
+                    {
+                        return Results.Text("Request body must contain a RIFF/WAVE payload.", statusCode: StatusCodes.Status400BadRequest);
+                    }
+
+                    if (buffer.Length > maxWavBytes)
+                    {
+                        return Results.Text("WAV payload exceeds 25 MiB limit.", statusCode: StatusCodes.Status413PayloadTooLarge);
+                    }
+                }
+
+                if (!PcmWavEncoder.TryDecodePcm16Wav(buffer.ToArray(), out var monoSamples, out var sampleRate, out var wavError))
+                {
+                    return Results.Text(wavError ?? "Invalid WAV payload.", statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                var pcm16k = sampleRate == 16000
+                    ? monoSamples
+                    : PcmWavEncoder.ResampleMonoLinear(monoSamples, sampleRate, 16000);
+
+                var languageHint = request.Query["language"].FirstOrDefault();
+                var submit = bool.TryParse(request.Query["submit"].FirstOrDefault(), out var submitFlag) && submitFlag;
+
+                var result = await sttWorker.TranscribeAsync(pcm16k, languageHint, ct);
+                if (submit && !string.IsNullOrWhiteSpace(result.Text))
+                {
+                    var sttEvent = new SttTranscriptEvent(
+                        Text: result.Text,
+                        DetectedLanguage: result.DetectedLanguage,
+                        DurationMs: result.DurationMs,
+                        InferenceMs: 0,
+                        NodeId: options.NodeId,
+                        Room: options.Room,
+                        CapturedAtUtc: DateTimeOffset.UtcNow);
+                    await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: "openai_stt_http", cancellationToken: ct);
+                    await transcriptHandler.HandleTranscriptAsync(sttEvent, ct);
+                }
+
+                return Results.Ok(result);
             });
             app.MapPost("/api/speaker/register", async (
                 SpeakerRegisterHttpRequest? req,

@@ -51,7 +51,7 @@ Each existing Python service becomes a small standalone worker (supervised by `A
 
 ---
 
-## 4. Unified Configuration Target (`config/aiona.brain.json`)
+## 4. Unified Configuration Target (`config/aiona.json`)
 
 All existing settings from [config/ui.json](file:///Users/vwkvvt8/Projects/Aiona/config/ui.json) migrate cleanly into a structured root config consumed by `Aiona.Host` (`IOptionsMonitor<BrainOptions>` for hot-reload!):
 

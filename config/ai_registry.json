@@ -5580,6 +5580,47 @@
       "max_output_tokens": 4096
     },
     {
+      "id": "gpt-transcribe",
+      "display_name": "GPT Transcribe",
+      "provider": "openai",
+      "family": "gpt-audio",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": true,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 2.5,
+        "output_per_1m_tokens": 10.0
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active",
+      "context_window_tokens": 16000
+    },
+    {
       "id": "gpt-4o-transcribe",
       "display_name": "GPT-4o Transcribe",
       "provider": "openai",
@@ -5660,6 +5701,45 @@
       "license": "Proprietary",
       "status": "active",
       "context_window_tokens": 16000
+    },
+    {
+      "id": "whisper-1",
+      "display_name": "OpenAI Whisper 1",
+      "provider": "openai",
+      "family": "whisper",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "cloud_managed",
+      "quantization": "cloud_managed",
+      "latency_profile": "medium",
+      "quality_tier": "standard",
+      "pricing": {
+        "currency": "USD",
+        "per_minute_audio_usd": 0.006
+      },
+      "privacy_tier": "external_cloud",
+      "license": "Proprietary",
+      "status": "active"
     },
     {
       "id": "gpt-4o-mini-tts",

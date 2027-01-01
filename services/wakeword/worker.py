@@ -201,7 +201,7 @@ def _create_vad_and_stt(
     max_utterance_seconds: float,
 ) -> tuple[Any, Any]:
     from speaker.common import create_vad, ensure_vad_model
-    from ui.stt import WhisperSttEngine
+    from ui.stt import create_stt_engine
 
     vad_path = ensure_vad_model(speaker_models_dir)
     vad = create_vad(
@@ -213,7 +213,7 @@ def _create_vad_and_stt(
         buffer_size_in_seconds=max(30.0, max_utterance_seconds + 15.0),
     )
     stt_dir = stt_models_dir or (repo_root / "models" / "stt")
-    stt_engine = WhisperSttEngine(
+    stt_engine = create_stt_engine(
         model_id=stt_model,
         models_dir=stt_dir,
         language="",

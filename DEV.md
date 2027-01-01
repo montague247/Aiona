@@ -366,7 +366,7 @@ dotnet publish src/Aiona.Console -c Release -o artifacts/console
 
 **Configuration & Runtime Paths (relative to working directory):**
 - **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
-- **Brain Options**: `config/aiona.brain.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
+- **Brain Options**: `config/aiona.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
 - **Note**: `Aiona.Host` runs live wakeword activation in `WakewordActivationHostedService` via [services/wakeword/worker.py](services/wakeword/worker.py) (`python -m wakeword --worker`) whenever `WakewordEnabled` is `true` and `.venv` is present (falling back to `InMemoryWakewordWorker` otherwise). It uses `OllamaChatClient` for `/api/chat`, `InMemoryTtsWorker` for TTS calls, and `CrossPlatformWorkerSupervisor` for remaining worker descriptors while full Python speaker/STT/TTS IPC streaming (see [docs/PROTOCOLS.md](docs/PROTOCOLS.md)) is being wired up.
 
 Run via `dotnet run` or publish as NativeAOT:
@@ -418,7 +418,7 @@ curl -N http://127.0.0.1:8765/api/events
 When enabled, Aiona keeps a bounded RAM pre-roll buffer and saves only audio segments + JSON metadata when a wake word matches (`score >= threshold`), under `data/audio_archive/wakeword/<YYYY-MM-DD>/<event_id>.{wav,json}` (gitignored via `data/`).
 
 - **Environment default (`enabled: null`)**: Automatically **active (`true`) in DEV** (`ASPNETCORE_ENVIRONMENT=Development`, `DOTNET_ENVIRONMENT=Development`, or `AIONA_ENV=dev`, including `dotnet run` via [launchSettings.json](src/Aiona.Host/Properties/launchSettings.json)) and **inactive (`false`) otherwise** (such as published binaries / `Production`).
-- **Explicit configuration**: Override `audio_archive` in [config/ui.json](config/ui.json) or `config/aiona.brain.json` (`"enabled": true | false`, `"archive_dir"`, `"capture_wakeword_matches"`, `"wakeword_pre_roll_seconds"`, `"max_retention_days"`), or pass `--audio-archive auto|on|off`, `--archive-dir`, and `--archive-pre-roll` to `services/wakeword`.
+- **Explicit configuration**: Override `audio_archive` in [config/ui.json](config/ui.json) or `config/aiona.json` (`"enabled": true | false`, `"archive_dir"`, `"capture_wakeword_matches"`, `"wakeword_pre_roll_seconds"`, `"max_retention_days"`), or pass `--audio-archive auto|on|off`, `--archive-dir`, and `--archive-pre-roll` to `services/wakeword`.
 
 ### Registering a Speaker in Multiple Languages (with `Aiona.Host` Running)
 

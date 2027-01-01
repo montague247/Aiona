@@ -40,7 +40,7 @@ Allow users to adjust Aiona naturally by voice without opening Settings:
 
 ### C. Model Context Protocol (MCP) Host
 `Aiona.Tools` embeds a native **C# MCP Client Host** (`stdio`, `SSE`, and `Streamable HTTP` transports):
-- Any existing MCP server (GitHub, Atlassian/TWG, Home Assistant, Postgres, Playwright Browser, Filesystem, Notion) plugs straight into `config/aiona.brain.json` under `tools.mcpServers`.
+- Any existing MCP server (GitHub, Atlassian/TWG, Home Assistant, Postgres, Playwright Browser, Filesystem, Notion) plugs straight into `config/aiona.json` under `tools.mcpServers`.
 - **Dynamic Tool Filtering**: Because smaller local Ollama models (`4B–20B`) degrade when flooded with 80+ tool schemas, `Aiona.Tools` uses **two-stage tool selection**:
   1. Fast embedding/keyword match selects the top `8–12` relevant tool schemas for the current utterance.
   2. Only those schemas are injected into the LLM tool-calling context.
