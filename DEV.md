@@ -317,6 +317,96 @@ Both UIs share the same backend orchestration and include:
 
 ---
 
+## .NET 10 Brain CLI & Host (`Aiona.Console` & `Aiona.Host`)
+
+The `.NET 10` solution ([src/Aiona.slnx](src/Aiona.slnx)) builds both **Aiona.Console** (headlessly runnable CLI, output binary `Aiona`) and **Aiona.Host** (ASP.NET Core minimal API + Server-Sent Events host) with full **NativeAOT** (`<PublishAot>true</PublishAot>`) and **Serilog** console logging.
+
+### Build & Test
+
+```bash
+# Build all .NET 10 projects in Release configuration
+dotnet build src/Aiona.slnx --configuration Release
+
+# Run the xUnit test suite (Brain FSM, 6-tier Memory, Tools, AI Registry)
+dotnet test src/Aiona.slnx --configuration Release
+```
+
+### `Aiona.Console` (CLI Binary: `Aiona`)
+
+[src/Aiona.Console/Program.cs](src/Aiona.Console/Program.cs) provides three subcommands (`doctor` is the default when no argument is passed; any unrecognized argument prints usage):
+
+| Command | Purpose | Requires Ollama / Network? |
+|---|---|---|
+| `doctor` | Detects OS, CPU architecture, Raspberry Pi status, default worker Python path, IPC directory, loads [config/ai_registry.json](config/ai_registry.json), and lists discovered worker endpoints (`wakeword`, `speaker`, `stt`, `tts`). | No |
+| `registry` | Validates and prints configured AI providers (privacy tier, auth method) and routing profiles from [config/ai_registry.json](config/ai_registry.json). Exits `1` if the registry file is missing. | No |
+| `demo` | Runs an end-to-end offline Brain turn using an in-memory SQLite store (`:memory:`), `OfflineEchoChatClient`, `SystemDiagnosticsTool`, and `InMemoryTtsWorker`, then transitions back to `Standby`. | No |
+
+Run via `dotnet run` from the repository root:
+
+```bash
+dotnet run --project src/Aiona.Console -- doctor
+dotnet run --project src/Aiona.Console -- registry
+dotnet run --project src/Aiona.Console -- demo
+```
+
+Or publish a standalone NativeAOT binary (`Aiona` on macOS/Linux, `Aiona.exe` on Windows):
+
+```bash
+dotnet publish src/Aiona.Console -c Release -o artifacts/console
+./artifacts/console/Aiona doctor
+./artifacts/console/Aiona registry
+./artifacts/console/Aiona demo
+```
+
+> `Aiona.Console` searches up to 6 parent directories from the current working directory (and falls back to the binary's directory) for `config/ai_registry.json`.
+
+### `Aiona.Host` (Minimal API & SSE Server)
+
+[src/Aiona.Host/Program.cs](src/Aiona.Host/Program.cs) hosts the stateful `AionaBrainEngine` alongside SQLite 6-tier memory, the tool registry (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`), `WorkerSupervisorHostedService`, `BrainInactivityMonitorWorker`, and `OllamaChatClient`.
+
+**Configuration & Runtime Paths (relative to working directory):**
+- **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
+- **Brain Options**: `config/aiona.brain.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
+- **Note**: In the current milestone, `Aiona.Host` uses `OllamaChatClient` for `/api/chat`, `InMemoryTtsWorker` for TTS calls, and `CrossPlatformWorkerSupervisor` to prepare worker endpoints while full Python worker IPC streaming (see [docs/PROTOCOLS.md](docs/PROTOCOLS.md)) is being wired up.
+
+Run via `dotnet run` or publish as NativeAOT:
+
+```bash
+# Start on an explicit port (default ASP.NET Core address without --urls is http://localhost:5000)
+dotnet run --project src/Aiona.Host -- --urls http://127.0.0.1:8765
+
+# Or publish NativeAOT binary and run from the repository root
+dotnet publish src/Aiona.Host -c Release -o artifacts/host
+./artifacts/host/Aiona.Host --urls http://127.0.0.1:8765
+```
+
+**HTTP & SSE Endpoints:**
+
+| Method & Path | Description / Payload |
+|---|---|
+| `GET /healthz` | Returns host status, OS platform, architecture, `isRaspberryPi`, registered `toolsCount`, and `workersCount`. |
+| `GET /api/state` | Returns the current `BrainStateSnapshot` (mode, detected language, active speaker, last turn info). |
+| `POST /api/mode` | Switches Brain mode. JSON body: `{"mode": "Standby" \| "ActiveListening" \| "Thinking" \| "Speaking" \| "Registering"}` (unrecognized values default to `Standby`). |
+| `POST /api/chat` | Submits a text prompt to `AionaBrainEngine` (requires Ollama at `OllamaBaseUrl`). JSON body: `{"text": "...", "language": "en"}` (`language` optional). |
+| `POST /api/barge-in` | Cancels the active turn/TTS synthesis and returns the updated `BrainStateSnapshot`. |
+| `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`). |
+| `GET /api/workers` | Lists supervised worker statuses (`WorkerHealthStatus`) and platform-specific IPC endpoints. |
+| `GET /api/registry` | Returns the loaded `AiRegistryDocument`. |
+| `POST /api/memory/recall` | Queries `HybridMemoryRetriever`. JSON body: `{"query": "..."}`. |
+| `GET /api/events` | Server-Sent Events (`text/event-stream`) emitting the initial `BrainStateSnapshot` and live state transitions (`data: <json>`). |
+
+Quick smoke checks against a running `Aiona.Host`:
+
+```bash
+curl -s http://127.0.0.1:8765/healthz
+curl -s http://127.0.0.1:8765/api/state
+curl -s -X POST http://127.0.0.1:8765/api/mode -H "Content-Type: application/json" -d '{"mode":"ActiveListening"}'
+curl -s -X POST http://127.0.0.1:8765/api/chat -H "Content-Type: application/json" -d '{"text":"Hello Aiona, what OS are you running on?","language":"en"}'
+curl -N http://127.0.0.1:8765/api/events
+```
+
+---
+
 ## Versioning & Releases
 
 All `.NET` libraries (`Aiona.Core`) use Semantic Versioning 2.0 via **Nerdbank.GitVersioning** configured in [version.json](version.json) and [Directory.Build.props](Directory.Build.props). Non-library executables (`Aiona.Console`) set `<IsPackable>false</IsPackable>` so only libraries are packed into `.nupkg` artifacts.
