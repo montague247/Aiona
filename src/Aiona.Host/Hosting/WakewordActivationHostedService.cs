@@ -14,6 +14,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
     private readonly IContinuousVoiceWorker _voiceWorker;
     private readonly IWorkerSupervisor _supervisor;
     private readonly WakewordAudioArchiveStore _archiveStore;
+    private readonly IVoiceTranscriptHandler _transcriptHandler;
     private readonly BrainOptions _options;
     private readonly Serilog.ILogger _log = Log.ForContext<WakewordActivationHostedService>();
 
@@ -22,12 +23,14 @@ internal sealed class WakewordActivationHostedService : BackgroundService
         IContinuousVoiceWorker voiceWorker,
         IWorkerSupervisor supervisor,
         WakewordAudioArchiveStore archiveStore,
+        IVoiceTranscriptHandler transcriptHandler,
         BrainOptions options)
     {
         _brain = brain;
         _voiceWorker = voiceWorker;
         _supervisor = supervisor;
         _archiveStore = archiveStore;
+        _transcriptHandler = transcriptHandler;
         _options = options;
     }
 
@@ -123,13 +126,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                         cancellationToken: ct);
                 }
 
-                await _brain.SubmitVoiceTranscriptAsync(
-                    transcript.Text,
-                    transcript.DetectedLanguage,
-                    transcript.Speaker,
-                    transcript.NodeId,
-                    transcript.Room,
-                    cancellationToken: ct);
+                await _transcriptHandler.HandleTranscriptAsync(transcript, ct);
                 break;
 
             case VoiceListenerEventKind.ModeChanged:

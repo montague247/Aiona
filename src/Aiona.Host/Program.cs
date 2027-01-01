@@ -31,8 +31,12 @@ public static class Program
         AionaLogging.ConfigureGlobalLogger();
         try
         {
-            var registryPath = ResolveExistingPath("config/ai_registry.json");
-            var brainCfgPath = File.Exists("config/aiona.brain.json") ? "config/aiona.brain.json" : "config/ui.json";
+            var repoRoot = ResolveRepoRoot();
+            var registryPath = ResolveExistingPath("config/ai_registry.json", repoRoot);
+            var brainCfgRel = File.Exists(Path.Combine(repoRoot, "config", "aiona.brain.json"))
+                ? "config/aiona.brain.json"
+                : "config/ui.json";
+            var brainCfgPath = ResolveExistingPath(brainCfgRel, repoRoot) ?? Path.GetFullPath(brainCfgRel);
             var options = AiRegistryLoader.LoadBrainOptionsOrDefault(brainCfgPath);
             var registry = registryPath is not null
                 ? AiRegistryLoader.LoadFromFile(registryPath)
@@ -45,14 +49,16 @@ public static class Program
                 o.SerializerOptions.TypeInfoResolverChain.Insert(0, AionaHostJsonContext.Default));
 
             var audioArchiveOptions = options.AudioArchive ?? new AudioArchiveOptions();
-            var repoRoot = ResolveRepoRoot();
 
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(audioArchiveOptions);
             builder.Services.AddSingleton(registry);
-            builder.Services.AddSingleton<IServiceOptions>(new BrainServiceOptions(Path.GetFullPath(brainCfgPath)));
+            builder.Services.AddSingleton<IServiceOptions>(new BrainServiceOptions(brainCfgPath));
 
-            var db = new SqliteMemoryDatabase(options.SqliteMemoryPath);
+            var sqlitePath = Path.IsPathRooted(options.SqliteMemoryPath)
+                ? options.SqliteMemoryPath
+                : Path.Combine(repoRoot, options.SqliteMemoryPath);
+            var db = new SqliteMemoryDatabase(sqlitePath);
             db.InitializeSchema();
             builder.Services.AddSingleton(db);
             builder.Services.AddSingleton<ISensoryBuffer>(new InMemorySensoryBuffer());
@@ -163,6 +169,7 @@ public static class Program
             builder.Services.AddSingleton<IContinuousVoiceWorker>(sp =>
                 (IContinuousVoiceWorker)sp.GetRequiredService<IWakewordWorker>());
             builder.Services.AddSingleton<IAionaBrain, AionaBrainEngine>();
+            builder.Services.AddSingleton<IVoiceTranscriptHandler, LoggingVoiceTranscriptHandler>();
 
             builder.Services.AddHostedService<WorkerSupervisorHostedService>();
             builder.Services.AddHostedService<BrainInactivityMonitorWorker>();
@@ -246,6 +253,7 @@ public static class Program
                 SttTranscriptHttpRequest req,
                 IAionaBrain brain,
                 WakewordAudioArchiveStore archiveStore,
+                IVoiceTranscriptHandler transcriptHandler,
                 CancellationToken ct) =>
             {
                 var now = DateTimeOffset.UtcNow;
@@ -276,13 +284,7 @@ public static class Program
                     Speaker: speaker);
 
                 await archiveStore.RecordUtteranceMatchAsync(sttEvent, options, source: "http_api", cancellationToken: ct);
-                var turn = await brain.SubmitVoiceTranscriptAsync(
-                    sttEvent.Text,
-                    sttEvent.DetectedLanguage,
-                    speaker,
-                    nodeId,
-                    room,
-                    ct);
+                var turn = await transcriptHandler.HandleTranscriptAsync(sttEvent, ct);
                 return Results.Ok(new WakewordActivationResponse(brain.GetSnapshot(), turn));
             });
             app.MapPost("/api/speaker/register", async (
@@ -369,11 +371,12 @@ public static class Program
         }
     }
 
-    private static string? ResolveExistingPath(string relPath)
+    private static string? ResolveExistingPath(string relPath, string repoRoot)
     {
         var candidates = new[]
         {
             Path.GetFullPath(relPath),
+            Path.GetFullPath(Path.Combine(repoRoot, relPath)),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, relPath))
         };
         return candidates.FirstOrDefault(File.Exists);
