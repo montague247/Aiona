@@ -3814,6 +3814,110 @@
       "input_sample_rate_hz": 16000
     },
     {
+      "id": "qwen3-asr-0.6b",
+      "display_name": "Qwen3-ASR 0.6B (Multilingual INT8)",
+      "provider": "sherpa_onnx",
+      "family": "qwen3-asr",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "0.6B",
+      "quantization": "ONNX-INT8",
+      "latency_profile": "low",
+      "quality_tier": "high",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "status": "active",
+      "resource_requirements": {
+        "min_ram_gb": 4,
+        "recommended_ram_gb": 8,
+        "min_vram_gb": 0,
+        "hardware_targets": [
+          "apple_silicon_mps",
+          "cuda",
+          "cpu"
+        ]
+      },
+      "input_sample_rate_hz": 16000
+    },
+    {
+      "id": "qwen3-asr-1.7b",
+      "display_name": "Qwen3-ASR 1.7B (Multilingual INT8)",
+      "provider": "sherpa_onnx",
+      "family": "qwen3-asr",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "1.7B",
+      "quantization": "ONNX-INT8",
+      "latency_profile": "medium",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "Apache-2.0",
+      "status": "active",
+      "resource_requirements": {
+        "min_ram_gb": 6,
+        "recommended_ram_gb": 12,
+        "min_vram_gb": 0,
+        "hardware_targets": [
+          "apple_silicon_mps",
+          "cuda",
+          "cpu"
+        ]
+      },
+      "input_sample_rate_hz": 16000
+    },
+    {
       "id": "wespeaker-resnet34-lm",
       "display_name": "WeSpeaker ResNet34-LM",
       "provider": "sherpa_onnx",

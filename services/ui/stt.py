@@ -1,4 +1,4 @@
-"""Local Speech-to-Text engine powered by sherpa-onnx Whisper ONNX models."""
+"""Local and cloud Speech-to-Text engines powered by sherpa-onnx (Whisper, Qwen3-ASR), OpenAI, and Gemini."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import time
 from typing import Optional
 import wave
 
+from huggingface_hub import hf_hub_download
 import numpy as np
 import requests
 import sherpa_onnx
@@ -32,6 +33,53 @@ STT_MODELS: dict[str, str] = {
     "whisper-large-v3": "sherpa-onnx-whisper-large-v3.tar.bz2",
     "whisper-tiny.en": "sherpa-onnx-whisper-tiny.en.tar.bz2",
     "whisper-base.en": "sherpa-onnx-whisper-base.en.tar.bz2",
+}
+
+QWEN3_ASR_ARCHIVE_MODELS: dict[str, str] = {
+    "qwen3-asr": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+    "qwen3-asr-0.6b": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+    "qwen3-asr-0.6b-int8": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+}
+
+QWEN3_ASR_HF_REPOS: dict[str, tuple[str, str]] = {
+    "qwen3-asr-1.7b": ("ilmina/qwen3-asr-1.7b-sherpa-onnx", "sherpa-onnx-qwen3-asr-1.7b-int8"),
+    "qwen3-asr-1.7b-int8": ("ilmina/qwen3-asr-1.7b-sherpa-onnx", "sherpa-onnx-qwen3-asr-1.7b-int8"),
+}
+
+_QWEN3_ASR_HF_FILES: tuple[str, ...] = (
+    "conv_frontend.onnx",
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "tokenizer/vocab.json",
+    "tokenizer/merges.txt",
+    "tokenizer/tokenizer_config.json",
+)
+_QWEN3_ASR_PREFIXES: tuple[str, ...] = (
+    "sherpa_onnx:",
+    "sherpa_onnx/",
+    "sherpa-onnx:",
+    "sherpa-onnx/",
+    "qwen:",
+    "qwen/",
+)
+
+_LANGUAGE_NAME_TO_CODE: dict[str, str] = {
+    "german": "de",
+    "deutsch": "de",
+    "english": "en",
+    "englisch": "en",
+    "french": "fr",
+    "français": "fr",
+    "spanish": "es",
+    "español": "es",
+    "italian": "it",
+    "portuguese": "pt",
+    "dutch": "nl",
+    "polish": "pl",
+    "japanese": "ja",
+    "chinese": "zh",
+    "mandarin": "zh",
+    "korean": "ko",
 }
 
 OPENAI_STT_MODELS: tuple[str, ...] = (
@@ -99,9 +147,39 @@ def normalize_gemini_stt_model(model_id: str) -> str:
     return raw or "gemini-2.5-flash"
 
 
+def is_qwen3_asr_model(model_id: str) -> bool:
+    """Return True when model_id selects a sherpa-onnx Qwen3-ASR local model or directory."""
+    raw = (model_id or "").strip()
+    if not raw:
+        return False
+    lower = normalize_qwen3_asr_model(raw).lower()
+    if lower in QWEN3_ASR_ARCHIVE_MODELS or lower in QWEN3_ASR_HF_REPOS:
+        return True
+    if "qwen3-asr" in lower:
+        return True
+    candidate = Path(raw).expanduser()
+    return candidate.is_dir() and (candidate / "conv_frontend.onnx").is_file()
+
+
+def normalize_qwen3_asr_model(model_id: str) -> str:
+    """Strip optional provider prefix and normalize a Qwen3-ASR model identifier."""
+    raw = (model_id or "").strip()
+    lower = raw.lower()
+    for prefix in _QWEN3_ASR_PREFIXES:
+        if lower.startswith(prefix):
+            return raw[len(prefix) :].strip() or "qwen3-asr-0.6b"
+    return raw or "qwen3-asr-0.6b"
+
+
 def list_supported_stt_models() -> list[str]:
-    """Return all supported local sherpa-onnx, OpenAI, and Google Gemini STT model IDs."""
-    return [*STT_MODELS.keys(), *OPENAI_STT_MODELS, *GEMINI_STT_MODELS]
+    """Return all supported local sherpa-onnx (Whisper + Qwen3-ASR), OpenAI, and Gemini STT model IDs."""
+    return [
+        *STT_MODELS.keys(),
+        "qwen3-asr-0.6b",
+        "qwen3-asr-1.7b",
+        *OPENAI_STT_MODELS,
+        *GEMINI_STT_MODELS,
+    ]
 
 
 def encode_pcm16_wav_bytes(samples_16k: np.ndarray, sample_rate: int = SAMPLE_RATE) -> bytes:
@@ -140,21 +218,14 @@ def _pick_model_file(model_dir: Path, pattern_int8: str, pattern_full: str) -> P
     return matches[0]
 
 
-def ensure_whisper_model_dir(model_id: str, models_dir: Path) -> Path:
-    """Ensure the specified sherpa-onnx Whisper archive is downloaded and extracted."""
-    spec = model_id.strip() or "whisper-large-v3"
-    candidate = Path(spec).expanduser()
-    if candidate.is_dir():
-        return candidate.resolve()
-
-    archive_name = STT_MODELS.get(spec)
-    if archive_name is None:
-        valid = ", ".join(STT_MODELS.keys())
-        raise ValueError(f"Unknown STT model '{spec}'. Choose one of [{valid}] or a directory path.")
-
+def _download_and_extract_asr_archive(
+    archive_name: str,
+    models_dir: Path,
+    ready_glob: str,
+) -> Path:
     extracted_name = archive_name.removesuffix(".tar.bz2")
     target_dir = models_dir / extracted_name
-    if target_dir.is_dir() and any(target_dir.rglob("*-tokens.txt")):
+    if target_dir.is_dir() and any(target_dir.rglob(ready_glob)):
         return target_dir
 
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -169,12 +240,97 @@ def ensure_whisper_model_dir(model_id: str, models_dir: Path) -> Path:
         archive_path.unlink()
 
     if not target_dir.is_dir():
-        raise FileNotFoundError(f"Expected extracted Whisper folder '{target_dir}' after extraction.")
+        raise FileNotFoundError(f"Expected extracted ASR folder '{target_dir}' after extraction.")
     return target_dir
 
 
-class WhisperSttEngine:
-    """Thread-safe wrapper around sherpa_onnx.OfflineRecognizer (Whisper ONNX)."""
+def _normalize_detected_language(
+    raw_lang: str,
+    text: str,
+    fallback: str,
+    language_candidates: str,
+) -> str:
+    cleaned = (raw_lang or "").strip().lower().replace("_", "-")
+    if cleaned in _LANGUAGE_NAME_TO_CODE:
+        return _LANGUAGE_NAME_TO_CODE[cleaned]
+    if "-" in cleaned and len(cleaned.split("-")[0]) == 2:
+        return cleaned.split("-")[0]
+    if len(cleaned) == 2 and cleaned.isalpha():
+        return cleaned
+
+    if fallback:
+        fb_norm = fallback.strip().lower().replace("_", "-")
+        if fb_norm in _LANGUAGE_NAME_TO_CODE:
+            return _LANGUAGE_NAME_TO_CODE[fb_norm]
+        if fb_norm:
+            return fb_norm.split("-")[0]
+
+    lowered_text = (text or "").lower()
+    if any(ch in lowered_text for ch in ("ä", "ö", "ü", "ß")):
+        return "de"
+
+    first_candidate = next(
+        (c.strip().lower() for c in (language_candidates or "").split(",") if c.strip()),
+        "",
+    )
+    return first_candidate or "en"
+
+
+def ensure_whisper_model_dir(model_id: str, models_dir: Path) -> Path:
+    """Ensure the specified sherpa-onnx Whisper archive is downloaded and extracted."""
+    spec = model_id.strip() or "whisper-large-v3"
+    candidate = Path(spec).expanduser()
+    if candidate.is_dir():
+        return candidate.resolve()
+
+    archive_name = STT_MODELS.get(spec)
+    if archive_name is None:
+        valid = ", ".join(STT_MODELS.keys())
+        raise ValueError(f"Unknown STT model '{spec}'. Choose one of [{valid}] or a directory path.")
+
+    return _download_and_extract_asr_archive(archive_name, models_dir, ready_glob="*-tokens.txt")
+
+
+def ensure_qwen3_asr_model_dir(model_id: str, models_dir: Path) -> Path:
+    """Ensure the specified sherpa-onnx Qwen3-ASR ONNX bundle is downloaded and ready."""
+    spec = normalize_qwen3_asr_model(model_id)
+    candidate = Path(spec).expanduser()
+    if candidate.is_dir():
+        return candidate.resolve()
+
+    lower = spec.lower()
+    archive_name = QWEN3_ASR_ARCHIVE_MODELS.get(lower)
+    if archive_name is not None:
+        return _download_and_extract_asr_archive(archive_name, models_dir, ready_glob="conv_frontend.onnx")
+
+    repo_spec = QWEN3_ASR_HF_REPOS.get(lower)
+    if repo_spec is None and "/" in spec:
+        folder_name = spec.split("/")[-1]
+        repo_spec = (spec, folder_name)
+
+    if repo_spec is None:
+        valid = ", ".join(["qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        raise ValueError(f"Unknown Qwen3-ASR model '{model_id}'. Choose [{valid}], a HF repo ID, or a directory path.")
+
+    repo_id, folder_name = repo_spec
+    target_dir = models_dir / folder_name
+    if (target_dir / "conv_frontend.onnx").is_file() and (
+        (target_dir / "tokenizer" / "vocab.json").is_file() or (target_dir / "vocab.json").is_file()
+    ):
+        return target_dir
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for rel_file in _QWEN3_ASR_HF_FILES:
+        hf_hub_download(
+            repo_id=repo_id,
+            filename=rel_file,
+            local_dir=str(target_dir),
+        )
+    return target_dir
+
+
+class _BaseSherpaOfflineSttEngine:
+    """Shared thread-safe offline decoding lifecycle for sherpa_onnx recognizers."""
 
     def __init__(
         self,
@@ -192,25 +348,18 @@ class WhisperSttEngine:
         self._lock = threading.Lock()
         self._recognizer: Optional[sherpa_onnx.OfflineRecognizer] = None
 
+    def _create_recognizer(self) -> sherpa_onnx.OfflineRecognizer:
+        raise NotImplementedError
+
+    def _configure_stream(self, stream: Any, effective_lang: str) -> None:
+        del stream, effective_lang
+
     def ensure_loaded(self) -> sherpa_onnx.OfflineRecognizer:
-        """Download (if missing) and initialize the Whisper OfflineRecognizer."""
+        """Download (if missing) and initialize the sherpa_onnx OfflineRecognizer."""
         with self._lock:
             if self._recognizer is not None:
                 return self._recognizer
-            model_dir = ensure_whisper_model_dir(self.model_id, self.models_dir)
-            encoder = _pick_model_file(model_dir, "*-encoder.int8.onnx", "*-encoder.onnx")
-            decoder = _pick_model_file(model_dir, "*-decoder.int8.onnx", "*-decoder.onnx")
-            tokens = _pick_model_file(model_dir, "*-tokens.txt", "*tokens.txt")
-
-            self._recognizer = sherpa_onnx.OfflineRecognizer.from_whisper(
-                encoder=str(encoder),
-                decoder=str(decoder),
-                tokens=str(tokens),
-                language=self.language,
-                task="transcribe",
-                num_threads=self.num_threads,
-                provider="cpu",
-            )
+            self._recognizer = self._create_recognizer()
             return self._recognizer
 
     def transcribe(
@@ -230,16 +379,17 @@ class WhisperSttEngine:
         with self._lock:
             stream = recognizer.create_stream()
             effective_lang = self.language if language_override is None else language_override
-            if effective_lang:
-                stream.set_option("language", effective_lang)
-            elif self.language_candidates and not self.model_id.endswith(".en"):
-                stream.set_option("language_candidates", self.language_candidates)
-
+            self._configure_stream(stream, effective_lang)
             stream.accept_waveform(sample_rate, audio)
             recognizer.decode_stream(stream)
             result = stream.result
             raw_text = (result.text or "").strip()
-            detected_lang = (getattr(result, "lang", "") or effective_lang or "en").strip().lower()
+            detected_lang = _normalize_detected_language(
+                getattr(result, "lang", ""),
+                raw_text,
+                effective_lang,
+                self.language_candidates,
+            )
 
         elapsed_ms = int(round((time.monotonic() - started) * 1000))
         return SttResult(
@@ -247,6 +397,55 @@ class WhisperSttEngine:
             language=detected_lang,
             audio_duration_sec=round(duration_sec, 3),
             inference_ms=elapsed_ms,
+        )
+
+
+class WhisperSttEngine(_BaseSherpaOfflineSttEngine):
+    """Thread-safe wrapper around sherpa_onnx.OfflineRecognizer (Whisper ONNX)."""
+
+    def _configure_stream(self, stream: Any, effective_lang: str) -> None:
+        if effective_lang:
+            stream.set_option("language", effective_lang)
+        elif self.language_candidates and not self.model_id.endswith(".en"):
+            stream.set_option("language_candidates", self.language_candidates)
+
+    def _create_recognizer(self) -> sherpa_onnx.OfflineRecognizer:
+        model_dir = ensure_whisper_model_dir(self.model_id, self.models_dir)
+        encoder = _pick_model_file(model_dir, "*-encoder.int8.onnx", "*-encoder.onnx")
+        decoder = _pick_model_file(model_dir, "*-decoder.int8.onnx", "*-decoder.onnx")
+        tokens = _pick_model_file(model_dir, "*-tokens.txt", "*tokens.txt")
+
+        return sherpa_onnx.OfflineRecognizer.from_whisper(
+            encoder=str(encoder),
+            decoder=str(decoder),
+            tokens=str(tokens),
+            language=self.language,
+            task="transcribe",
+            num_threads=self.num_threads,
+            provider="cpu",
+        )
+
+
+class Qwen3AsrSttEngine(_BaseSherpaOfflineSttEngine):
+    """Thread-safe wrapper around sherpa_onnx.OfflineRecognizer.from_qwen3_asr."""
+
+    def _create_recognizer(self) -> sherpa_onnx.OfflineRecognizer:
+        model_dir = ensure_qwen3_asr_model_dir(self.model_id, self.models_dir)
+        conv_frontend = _pick_model_file(model_dir, "conv_frontend.int8.onnx", "conv_frontend.onnx")
+        encoder = _pick_model_file(model_dir, "*encoder.int8.onnx", "*encoder.onnx")
+        decoder = _pick_model_file(model_dir, "*decoder.int8.onnx", "*decoder.onnx")
+        tokenizer_dir = model_dir / "tokenizer" if (model_dir / "tokenizer").is_dir() else model_dir
+        if not (tokenizer_dir / "vocab.json").is_file():
+            raise FileNotFoundError(f"Missing Qwen3-ASR tokenizer vocab.json in: {tokenizer_dir}")
+
+        return sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
+            conv_frontend=str(conv_frontend),
+            encoder=str(encoder),
+            decoder=str(decoder),
+            tokenizer=str(tokenizer_dir),
+            num_threads=self.num_threads,
+            sample_rate=SAMPLE_RATE,
+            provider="cpu",
         )
 
 
@@ -508,8 +707,8 @@ def create_stt_engine(
     openai_base_url: Optional[str] = None,
     gemini_api_key: Optional[str] = None,
     gemini_base_url: Optional[str] = None,
-) -> WhisperSttEngine | OpenAiSttEngine | GeminiSttEngine:
-    """Create a local sherpa-onnx Whisper engine or an OpenAI/Gemini cloud STT engine."""
+) -> WhisperSttEngine | Qwen3AsrSttEngine | OpenAiSttEngine | GeminiSttEngine:
+    """Create a local sherpa-onnx (Whisper / Qwen3-ASR) engine or an OpenAI/Gemini cloud STT engine."""
     if is_gemini_stt_model(model_id):
         return GeminiSttEngine(
             model_id=model_id,
@@ -524,6 +723,15 @@ def create_stt_engine(
             language=language,
             api_key=openai_api_key,
             base_url=openai_base_url,
+        )
+
+    if is_qwen3_asr_model(model_id):
+        return Qwen3AsrSttEngine(
+            model_id=model_id,
+            models_dir=models_dir,
+            language=language,
+            language_candidates=language_candidates,
+            num_threads=num_threads,
         )
 
     return WhisperSttEngine(

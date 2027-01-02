@@ -15,6 +15,7 @@ public sealed class OpenAiSttWorkerTests
     [InlineData("openai/whisper-1", true, "whisper-1")]
     [InlineData("whisper-base", false, "whisper-base")]
     [InlineData("whisper-large-v3", false, "whisper-large-v3")]
+    [InlineData("qwen3-asr-0.6b", false, "qwen3-asr-0.6b")]
     public void ModelDetectionAndNormalization_WorkAsExpected(
         string input,
         bool expectedOpenAi,

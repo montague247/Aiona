@@ -81,6 +81,13 @@ public sealed class TargetArchitectureTests
 
         Assert.Equal("whisper-large-v3", new BrainOptions().SttModel);
         Assert.Equal("whisper-large-v3", new WakewordWorkerOptions(".", "python").SttModel);
+        Assert.Contains(registry.Models, static m =>
+            m.Provider == "sherpa_onnx" && m.Id == "qwen3-asr-0.6b" && m.Modality == "stt");
+        Assert.Contains(registry.Models, static m =>
+            m.Provider == "sherpa_onnx" && m.Id == "qwen3-asr-1.7b" && m.Modality == "stt");
+        Assert.True(SttModelHelper.IsQwen3AsrModel("qwen3-asr-0.6b"));
+        Assert.True(SttModelHelper.IsQwen3AsrModel("qwen:qwen3-asr-1.7b"));
+        Assert.False(SttModelHelper.IsCloudSttModel("qwen3-asr-0.6b"));
     }
 
     [Fact]
