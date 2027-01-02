@@ -25,6 +25,7 @@ public sealed record BrainOptions(
     string NodeId = "local",
     string Room = "default",
     [property: JsonPropertyName("audio_archive")] AudioArchiveOptions? AudioArchive = null,
+    [property: JsonPropertyName("ai_archive")] AiArchiveOptions? AiArchive = null,
     [property: JsonPropertyName("speaker_model")] string SpeakerModel = "wespeaker-resnet34-lm",
     [property: JsonPropertyName("speaker_threshold")] double SpeakerThreshold = 0.55,
     [property: JsonPropertyName("speaker_min_margin")] double SpeakerMinMargin = 0.03,

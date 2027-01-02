@@ -34,19 +34,22 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
     private Task? _stderrLoop;
     private CancellationTokenSource? _processCts;
     private TaskCompletionSource<bool>? _readyTcs;
-    private TaskCompletionSource<bool>? _activeSpeakTcs;
+    private TaskCompletionSource<TtsWorkerWireMessage?>? _activeSpeakTcs;
     private Action<CoronaTelemetry>? _activeTelemetryCallback;
+    private readonly AiArchiveStore? _aiArchive;
 
     public PythonTtsWorker(
         TtsWorkerOptions options,
         IWorkerSupervisor? supervisor = null,
-        TimeSpan? speakTimeout = null)
+        TimeSpan? speakTimeout = null,
+        AiArchiveStore? aiArchive = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _supervisor = supervisor;
         _speakTimeout = speakTimeout is { TotalMilliseconds: > 0 } customTimeout
             ? customTimeout
             : DefaultSpeakTimeout;
+        _aiArchive = aiArchive;
     }
 
     public async Task SpeakAsync(
@@ -64,7 +67,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
         {
             await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
 
-            var doneTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var doneTcs = new TaskCompletionSource<TtsWorkerWireMessage?>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_pendingGate)
             {
                 _activeSpeakTcs = doneTcs;
@@ -95,24 +98,54 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
 
             try
             {
-                await doneTcs.Task.WaitAsync(speakTimeoutCts.Token).ConfigureAwait(false);
+                var doneMsg = await doneTcs.Task.WaitAsync(speakTimeoutCts.Token).ConfigureAwait(false);
                 sw.Stop();
+                var resolvedVoice = doneMsg?.Voice ?? voiceSpec;
+                var durationSec = doneMsg?.DurationSec;
+                var completed = doneMsg?.Completed ?? true;
                 _log.Information(
                     "[TTS Completed] turn={TurnId} voice={Voice} totalElapsedMs={ElapsedMs}",
                     request.TurnId,
-                    voiceSpec,
+                    resolvedVoice,
                     sw.ElapsedMilliseconds);
+                await ArchiveTtsSafelyAsync(
+                    request,
+                    resolvedVoice,
+                    durationSec,
+                    completed,
+                    sw.ElapsedMilliseconds,
+                    errorMessage: null).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && speakTimeoutCts.IsCancellationRequested)
             {
+                sw.Stop();
                 _supervisor?.ReportStatus(WorkerIdName, WorkerState.Degraded, "TTS synthesis timed out");
                 _log.Warning(
                     "Python TTS worker timed out after {TimeoutSeconds:F0}s for turn {TurnId}; restarting worker",
                     _speakTimeout.TotalSeconds,
                     request.TurnId);
+                await ArchiveTtsSafelyAsync(
+                    request,
+                    voiceSpec,
+                    durationSec: null,
+                    completed: false,
+                    sw.ElapsedMilliseconds,
+                    errorMessage: $"TTS timeout after {_speakTimeout.TotalSeconds:F0}s").ConfigureAwait(false);
                 await RestartWorkerAsync().ConfigureAwait(false);
                 throw new TimeoutException(
                     $"Python TTS worker timed out after {_speakTimeout.TotalSeconds:F0}s while speaking turn '{request.TurnId}'.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                sw.Stop();
+                await ArchiveTtsSafelyAsync(
+                    request,
+                    voiceSpec,
+                    durationSec: null,
+                    completed: false,
+                    sw.ElapsedMilliseconds,
+                    errorMessage: ex.Message).ConfigureAwait(false);
+                throw;
             }
         }
         finally
@@ -303,7 +336,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                             msg.Completed ?? true);
                         lock (_pendingGate)
                         {
-                            _activeSpeakTcs?.TrySetResult(true);
+                            _activeSpeakTcs?.TrySetResult(msg);
                         }
                         break;
 
@@ -381,6 +414,45 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
         line.Contains("traceback", StringComparison.OrdinalIgnoreCase) ||
         line.Contains("exception", StringComparison.OrdinalIgnoreCase) ||
         line.Contains("critical", StringComparison.OrdinalIgnoreCase);
+
+    private async Task ArchiveTtsSafelyAsync(
+        TtsSpeakRequest request,
+        string resolvedVoice,
+        double? durationSec,
+        bool completed,
+        long elapsedMs,
+        string? errorMessage)
+    {
+        if (_aiArchive is null || !_aiArchive.IsActive)
+        {
+            return;
+        }
+
+        try
+        {
+            await _aiArchive.RecordTtsAsync(
+                new AiArchiveRecord(
+                    EventId: string.Empty,
+                    Kind: "tts",
+                    TurnId: request.TurnId,
+                    CapturedAtUtc: DateTimeOffset.UtcNow,
+                    Environment: _aiArchive.EnvironmentName,
+                    Source: "python_tts_worker",
+                    Language: request.Language,
+                    ModelId: resolvedVoice,
+                    TtsVoice: resolvedVoice,
+                    TtsText: request.Text,
+                    TtsDurationSeconds: durationSec,
+                    TtsCompleted: completed,
+                    ElapsedMs: elapsedMs,
+                    ErrorMessage: errorMessage),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.Debug(ex, "Skipped AI archive write for TTS turn {TurnId}", request.TurnId);
+        }
+    }
 
     private async Task RestartWorkerAsync()
     {

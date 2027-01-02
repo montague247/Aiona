@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Aiona.Brain.Abstractions;
 using Aiona.Core.Config;
@@ -5,6 +6,7 @@ using Aiona.Core.Domain;
 using Aiona.Tools.Abstractions;
 using Aiona.Tools.Builtins;
 using Aiona.Workers.Contracts;
+using Aiona.Workers.Runtime;
 using Serilog;
 
 namespace Aiona.Host;
@@ -20,6 +22,7 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
     private readonly IToolRegistry _tools;
     private readonly ITtsWorker? _tts;
     private readonly IContinuousVoiceWorker? _voiceWorker;
+    private readonly AiArchiveStore? _aiArchive;
     private readonly BrainOptions _options;
     private readonly Serilog.ILogger _log = Log.ForContext<SpeakerRegistrationVoiceTranscriptHandler>();
     private readonly object _stateGate = new();
@@ -33,13 +36,15 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
         IToolRegistry tools,
         ITtsWorker? tts = null,
         BrainOptions? options = null,
-        IContinuousVoiceWorker? voiceWorker = null)
+        IContinuousVoiceWorker? voiceWorker = null,
+        AiArchiveStore? aiArchive = null)
         : base(brain)
     {
         _tools = tools;
         _tts = tts;
         _options = options ?? new BrainOptions();
         _voiceWorker = voiceWorker;
+        _aiArchive = aiArchive;
     }
 
     public override async Task<TurnResponse?> HandleTranscriptAsync(
@@ -68,15 +73,18 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
                 Room: transcript.Room,
                 Speaker: activeSpeaker);
 
+            var sw = Stopwatch.StartNew();
             _log.Information("[AI Tool Dispatch] Executing aiona.speaker.list args={ArgsJson}", listArgsJson);
             var listResult = await _tools.ExecuteAsync("aiona.speaker.list", listArgsJson, listCtx, cancellationToken);
+            sw.Stop();
             _log.Information(
                 "[AI Tool Result] tool={Tool} succeeded={Succeeded} hint=\"{SpokenHint}\"",
                 listResult.ToolName,
                 listResult.Succeeded,
                 listResult.SpokenHint);
+            await ArchiveToolTurnAsync(listCtx, transcript, listResult, listIntent.Language, sw.ElapsedMilliseconds);
             await SpeakToolHintAsync(listCtx.TurnId, listResult.SpokenHint, listIntent.Language, cancellationToken);
-            return new TurnResponse(listCtx.TurnId, listResult.SpokenHint, listIntent.Language, snapshot.ActiveOllamaModel, [listResult.ToolName], 0);
+            return new TurnResponse(listCtx.TurnId, listResult.SpokenHint, listIntent.Language, snapshot.ActiveOllamaModel, [listResult.ToolName], sw.ElapsedMilliseconds);
         }
 
         var (argsRequest, hasPending) = ResolveRegistrationArguments(transcript);
@@ -89,8 +97,10 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
                 Room: transcript.Room,
                 Speaker: activeSpeaker);
 
+            var sw = Stopwatch.StartNew();
             _log.Information("[AI Tool Dispatch] Executing aiona.speaker.register args={ArgsJson}", argsJson);
             var result = await _tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, cancellationToken);
+            sw.Stop();
             UpdatePendingState(result);
 
             _log.Information(
@@ -99,8 +109,9 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
                 result.Succeeded,
                 result.SpokenHint);
             var replyLang = argsRequest.Language ?? resolvedLang;
+            await ArchiveToolTurnAsync(ctx, transcript, result, replyLang, sw.ElapsedMilliseconds);
             await SpeakToolHintAsync(ctx.TurnId, result.SpokenHint, replyLang, cancellationToken);
-            return new TurnResponse(ctx.TurnId, result.SpokenHint, replyLang, snapshot.ActiveOllamaModel, [result.ToolName], 0);
+            return new TurnResponse(ctx.TurnId, result.SpokenHint, replyLang, snapshot.ActiveOllamaModel, [result.ToolName], sw.ElapsedMilliseconds);
         }
 
         _log.Information(
@@ -115,6 +126,52 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
             nodeId: transcript.NodeId,
             room: transcript.Room,
             cancellationToken: cancellationToken);
+    }
+
+    private async Task ArchiveToolTurnAsync(
+        ToolExecutionContext ctx,
+        SttTranscriptEvent transcript,
+        ToolResult result,
+        string language,
+        long elapsedMs)
+    {
+        if (_aiArchive is null || !_aiArchive.IsActive)
+        {
+            return;
+        }
+
+        try
+        {
+            await _aiArchive.RecordTurnAsync(
+                new AiArchiveRecord(
+                    EventId: string.Empty,
+                    Kind: "tool_turn",
+                    TurnId: ctx.TurnId,
+                    CapturedAtUtc: DateTimeOffset.UtcNow,
+                    Environment: _aiArchive.EnvironmentName,
+                    Source: "tool_dispatch",
+                    SessionId: ctx.SessionId,
+                    NodeId: transcript.NodeId,
+                    Room: ctx.Room,
+                    IsVoiceTurn: true,
+                    SpeakerId: ctx.Speaker.SpeakerId,
+                    SpeakerName: ctx.Speaker.DisplayName,
+                    SpeakerTrust: ctx.Speaker.TrustLevel.ToString(),
+                    SpeakerConfidence: Math.Round(ctx.Speaker.Confidence, 4),
+                    Language: language,
+                    UserInput: transcript.Text,
+                    ExecutedTools: [result.ToolName],
+                    AssistantOutput: result.SpokenHint,
+                    RawOutput: result.SummaryJson,
+                    TtsVoice: _options.TtsVoice,
+                    ElapsedMs: elapsedMs,
+                    ErrorMessage: result.Succeeded ? null : result.SpokenHint),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _log.Debug(ex, "Skipped AI archive write for tool turn {TurnId}", ctx.TurnId);
+        }
     }
 
     private async Task SpeakToolHintAsync(

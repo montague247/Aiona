@@ -12,6 +12,7 @@ namespace Aiona.Core.Json;
     UseStringEnumConverter = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AiRegistryDocument))]
+[JsonSerializable(typeof(AiArchiveOptions))]
 [JsonSerializable(typeof(AudioArchiveOptions))]
 [JsonSerializable(typeof(BrainOptions))]
 [JsonSerializable(typeof(BrainStateSnapshot))]

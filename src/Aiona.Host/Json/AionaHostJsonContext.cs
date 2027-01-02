@@ -31,4 +31,8 @@ namespace Aiona.Host;
 [JsonSerializable(typeof(AudioArchiveStatus))]
 [JsonSerializable(typeof(AudioArchiveRecord))]
 [JsonSerializable(typeof(IReadOnlyList<AudioArchiveRecord>))]
+[JsonSerializable(typeof(AiArchiveStatus))]
+[JsonSerializable(typeof(AiArchiveMessageRecord))]
+[JsonSerializable(typeof(AiArchiveRecord))]
+[JsonSerializable(typeof(IReadOnlyList<AiArchiveRecord>))]
 internal sealed partial class AionaHostJsonContext : JsonSerializerContext;

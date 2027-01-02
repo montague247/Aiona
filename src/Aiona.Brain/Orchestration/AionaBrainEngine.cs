@@ -13,6 +13,7 @@ using Aiona.Llm.Pipeline;
 using Aiona.Memory.Abstractions;
 using Aiona.Tools.Abstractions;
 using Aiona.Workers.Contracts;
+using Aiona.Workers.Runtime;
 using Serilog;
 
 namespace Aiona.Brain.Orchestration;
@@ -29,6 +30,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
     private readonly IMemoryConsolidator _consolidator;
     private readonly IToolRegistry _tools;
     private readonly ITtsWorker _tts;
+    private readonly AiArchiveStore? _aiArchive;
     private readonly ILogger _log = Log.ForContext<AionaBrainEngine>();
 
     private readonly object _gate = new();
@@ -55,7 +57,8 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         IMemoryRetriever retriever,
         IMemoryConsolidator consolidator,
         IToolRegistry tools,
-        ITtsWorker tts)
+        ITtsWorker tts,
+        AiArchiveStore? aiArchive = null)
     {
         _options = options;
         _chatClient = chatClient;
@@ -66,6 +69,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         _consolidator = consolidator;
         _tools = tools;
         _tts = tts;
+        _aiArchive = aiArchive;
         _activeOllamaModel = options.PrimaryOllamaModel;
         _mode = options.StartInStandby ? BrainMode.Standby : BrainMode.ActiveListening;
         _phase = _mode == BrainMode.Standby ? ActivityPhase.Idle : ActivityPhase.Listening;
@@ -291,20 +295,32 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         PublishState();
         var ct = linkedCts.Token;
 
+        string? providerId = null;
+        string? selectedModel = null;
+        string? sysPrompt = null;
+        MemoryRecallResult? recall = null;
+        IReadOnlyList<AiArchiveMessageRecord>? historyMessages = null;
+        IReadOnlyList<string>? availableTools = null;
+        var executedTools = new List<string>();
+        var fullText = new System.Text.StringBuilder();
+        long? firstTokenMs = null;
+
         try
         {
             _working.UpdateScratchpad(turn.SessionId, turn.Speaker.SpeakerId, turn.Language, null);
             _working.AppendTurn(turn.SessionId, new WorkingTurn("user", turn.Speaker.DisplayName, turn.Language, turn.Utterance, turn.ReceivedAtUtc));
 
-            var recall = await _retriever.RecallAsync(new MemoryRecallQuery(turn.Utterance, turn.Speaker, turn.Language), ct);
+            recall = await _retriever.RecallAsync(new MemoryRecallQuery(turn.Utterance, turn.Speaker, turn.Language), ct);
             var route = _router.ResolveRoute("chat", includesPrivateMemory: recall.Episodes.Count > 0 || recall.Facts.Count > 0, allowCloudFallback: _options.AllowCloudFallback);
-            var selectedModel = await ResolveAvailableModelAsync(route.Model.Id, ct);
+            providerId = route.Provider.Id;
+            selectedModel = await ResolveAvailableModelAsync(route.Model.Id, ct);
             lock (_gate) _activeOllamaModel = selectedModel;
 
             var session = _working.GetOrCreateSession(turn.SessionId);
             var relevantTools = _tools.SelectRelevant(turn.Utterance, _options.MaxToolsPerTurn);
+            availableTools = relevantTools.Select(static t => t.Name).ToList();
             var registeredSpeakers = await LoadRegisteredSpeakerNamesAsync(turn, ct);
-            var sysPrompt = BuildSystemPrompt(turn, recall, relevantTools, selectedModel, registeredSpeakers);
+            sysPrompt = BuildSystemPrompt(turn, recall, relevantTools, selectedModel, registeredSpeakers);
 
             var chatMessages = session.RecentTurns
                 .TakeLast(_options.HistoryTurns)
@@ -316,16 +332,14 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                     return new ChatMessageDto(t.Role, text);
                 })
                 .ToList();
+            historyMessages = chatMessages.Select(static m => new AiArchiveMessageRecord(m.Role, m.Content)).ToList();
 
             var req = new LlmCompletionRequest(
                 ModelId: selectedModel,
                 SystemPrompt: sysPrompt,
                 Messages: chatMessages,
                 StripThinking: true,
-                ToolNames: relevantTools.Select(t => t.Name).ToList());
-
-            var fullText = new System.Text.StringBuilder();
-            var executedTools = new List<string>();
+                ToolNames: availableTools);
 
             lock (_gate)
             {
@@ -348,6 +362,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 {
                     if (!string.IsNullOrEmpty(chunk.DeltaText))
                     {
+                        firstTokenMs ??= sw.ElapsedMilliseconds;
                         fullText.Append(chunk.DeltaText);
                         yield return chunk.DeltaText;
                     }
@@ -368,7 +383,8 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 await SpeakSafelyAsync(turn.TurnId, speakableSentence, turn.Language, ct);
             }
 
-            var finalContent = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(fullText.ToString(), stripThinking: true).Speakable;
+            var rawOutput = fullText.ToString().Trim();
+            var (finalContent, thinkingContent) = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(rawOutput, stripThinking: true);
             _working.AppendTurn(turn.SessionId, new WorkingTurn("assistant", "Aiona", turn.Language, finalContent, DateTimeOffset.UtcNow));
 
             if (string.IsNullOrWhiteSpace(finalContent))
@@ -377,7 +393,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                     "[AI Response] turn={TurnId} model={Model} produced no speakable text (rawChars={RawChars})",
                     turn.TurnId,
                     selectedModel,
-                    fullText.Length);
+                    rawOutput.Length);
             }
 
             sw.Stop();
@@ -389,12 +405,51 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 selectedModel,
                 finalContent.Length);
 
+            await TryArchiveTurnAsync(
+                turn: turn,
+                source: turn.IsVoiceTurn ? "voice_turn" : "text_prompt",
+                providerId: providerId,
+                modelId: selectedModel,
+                systemPrompt: sysPrompt,
+                historyMessages: historyMessages,
+                recall: recall,
+                availableTools: availableTools,
+                executedTools: executedTools,
+                assistantOutput: finalContent,
+                rawOutput: rawOutput,
+                thinkingOutput: string.IsNullOrWhiteSpace(thinkingContent) ? null : thinkingContent,
+                ttsVoice: _options.TtsVoice,
+                firstTokenMs: firstTokenMs,
+                elapsedMs: sw.ElapsedMilliseconds,
+                cancelled: false,
+                errorMessage: null);
+
             return new TurnResponse(turn.TurnId, finalContent, turn.Language, selectedModel, executedTools, sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
             sw.Stop();
             _log.Information("Turn {TurnId} cancelled (barge-in or caller abort)", turn.TurnId);
+            var rawPartial = fullText.ToString().Trim();
+            var (speakablePartial, thinkingPartial) = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(rawPartial, stripThinking: true);
+            await TryArchiveTurnAsync(
+                turn: turn,
+                source: turn.IsVoiceTurn ? "voice_turn" : "text_prompt",
+                providerId: providerId,
+                modelId: selectedModel ?? _activeOllamaModel,
+                systemPrompt: sysPrompt,
+                historyMessages: historyMessages,
+                recall: recall,
+                availableTools: availableTools,
+                executedTools: executedTools,
+                assistantOutput: speakablePartial,
+                rawOutput: rawPartial,
+                thinkingOutput: string.IsNullOrWhiteSpace(thinkingPartial) ? null : thinkingPartial,
+                ttsVoice: _options.TtsVoice,
+                firstTokenMs: firstTokenMs,
+                elapsedMs: sw.ElapsedMilliseconds,
+                cancelled: true,
+                errorMessage: "Cancelled");
             return new TurnResponse(turn.TurnId, string.Empty, turn.Language, _activeOllamaModel, [], sw.ElapsedMilliseconds, Cancelled: true);
         }
         catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
@@ -405,6 +460,24 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 ? "Ollama ist momentan nicht erreichbar. Bitte prüfe, ob ein lokales Sprachmodell läuft."
                 : "Ollama is currently unavailable. Please make sure a local chat model is running.";
             await SpeakSafelyAsync(turn.TurnId, fallbackReply, turn.Language, ct);
+            await TryArchiveTurnAsync(
+                turn: turn,
+                source: "error_fallback",
+                providerId: providerId,
+                modelId: selectedModel ?? _activeOllamaModel,
+                systemPrompt: sysPrompt,
+                historyMessages: historyMessages,
+                recall: recall,
+                availableTools: availableTools,
+                executedTools: executedTools,
+                assistantOutput: fallbackReply,
+                rawOutput: null,
+                thinkingOutput: null,
+                ttsVoice: _options.TtsVoice,
+                firstTokenMs: firstTokenMs,
+                elapsedMs: sw.ElapsedMilliseconds,
+                cancelled: false,
+                errorMessage: ex.Message);
             return new TurnResponse(turn.TurnId, fallbackReply, turn.Language, _activeOllamaModel, [], sw.ElapsedMilliseconds);
         }
         finally
@@ -604,6 +677,77 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         catch (Exception ex)
         {
             _log.Warning(ex, "TTS playback failed for turn {TurnId}", turnId);
+        }
+    }
+
+    private async Task TryArchiveTurnAsync(
+        TurnContext turn,
+        string source,
+        string? providerId,
+        string modelId,
+        string? systemPrompt,
+        IReadOnlyList<AiArchiveMessageRecord>? historyMessages,
+        MemoryRecallResult? recall,
+        IReadOnlyList<string>? availableTools,
+        IReadOnlyList<string> executedTools,
+        string? assistantOutput,
+        string? rawOutput,
+        string? thinkingOutput,
+        string? ttsVoice,
+        long? firstTokenMs,
+        long elapsedMs,
+        bool cancelled,
+        string? errorMessage)
+    {
+        if (_aiArchive is null || !_aiArchive.IsActive)
+        {
+            return;
+        }
+
+        try
+        {
+            await _aiArchive.RecordTurnAsync(
+                new AiArchiveRecord(
+                    EventId: string.Empty,
+                    Kind: "llm_turn",
+                    TurnId: turn.TurnId,
+                    CapturedAtUtc: DateTimeOffset.UtcNow,
+                    Environment: _aiArchive.EnvironmentName,
+                    Source: source,
+                    SessionId: turn.SessionId,
+                    NodeId: turn.NodeId,
+                    Room: turn.Room,
+                    IsVoiceTurn: turn.IsVoiceTurn,
+                    SpeakerId: turn.Speaker.SpeakerId,
+                    SpeakerName: turn.Speaker.DisplayName,
+                    SpeakerTrust: turn.Speaker.TrustLevel.ToString(),
+                    SpeakerConfidence: Math.Round(turn.Speaker.Confidence, 4),
+                    Language: turn.Language,
+                    LogicalRole: "chat",
+                    ProviderId: providerId,
+                    ModelId: modelId,
+                    UserInput: turn.Utterance,
+                    SystemPrompt: systemPrompt,
+                    HistoryMessages: historyMessages,
+                    RecalledFactsCount: recall?.Facts.Count,
+                    RecalledEpisodesCount: recall?.Episodes.Count,
+                    RecalledSkillsCount: recall?.Skills.Count,
+                    DueIntentionsCount: recall?.DueIntentions.Count,
+                    AvailableTools: availableTools,
+                    ExecutedTools: executedTools,
+                    AssistantOutput: assistantOutput,
+                    RawOutput: rawOutput,
+                    ThinkingOutput: thinkingOutput,
+                    TtsVoice: ttsVoice,
+                    FirstTokenMs: firstTokenMs,
+                    ElapsedMs: elapsedMs,
+                    Cancelled: cancelled,
+                    ErrorMessage: errorMessage),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.Debug(ex, "Skipped AI archive write for turn {TurnId}", turn.TurnId);
         }
     }
 

@@ -50,9 +50,11 @@ public static class Program
                 o.SerializerOptions.TypeInfoResolverChain.Insert(0, AionaHostJsonContext.Default));
 
             var audioArchiveOptions = options.AudioArchive ?? new AudioArchiveOptions();
+            var aiArchiveOptions = options.AiArchive ?? new AiArchiveOptions();
 
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(audioArchiveOptions);
+            builder.Services.AddSingleton(aiArchiveOptions);
             builder.Services.AddSingleton(registry);
             builder.Services.AddSingleton<IServiceOptions>(new BrainServiceOptions(brainCfgPath));
 
@@ -115,11 +117,21 @@ public static class Program
             });
 
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
+            builder.Services.AddSingleton(sp =>
+            {
+                var env = sp.GetRequiredService<IHostEnvironment>();
+                return new AiArchiveStore(
+                    aiArchiveOptions,
+                    repoRoot,
+                    environmentName: env.EnvironmentName,
+                    isDevelopment: env.IsDevelopment());
+            });
             builder.Services.AddSingleton<ITtsWorker>(sp =>
             {
                 var platform = PlatformEnvironmentInfo.Detect();
                 var pythonPath = Path.Combine(repoRoot, platform.DefaultWorkerPythonRelativePath);
                 var ttsServiceDir = Path.Combine(repoRoot, "services", "tts");
+                var aiArchive = sp.GetRequiredService<AiArchiveStore>();
 
                 if (options.TtsEnabled && File.Exists(pythonPath) && Directory.Exists(ttsServiceDir))
                 {
@@ -128,14 +140,15 @@ public static class Program
                             RepoRoot: repoRoot,
                             PythonExecutablePath: pythonPath,
                             DefaultVoice: options.TtsVoice),
-                        sp.GetRequiredService<IWorkerSupervisor>());
+                        sp.GetRequiredService<IWorkerSupervisor>(),
+                        aiArchive: aiArchive);
                 }
 
                 Log.Information(
                     "Using in-memory TTS worker (enabled={Enabled}, pythonExists={PythonExists}).",
                     options.TtsEnabled,
                     File.Exists(pythonPath));
-                return new InMemoryTtsWorker();
+                return new InMemoryTtsWorker(aiArchive);
             });
             var effectiveSttModel = options.SttModel;
             if (SttModelHelper.IsCloudSttModel(effectiveSttModel) && !options.AllowCloudFallback)
@@ -473,6 +486,10 @@ public static class Program
                 Results.Ok(archiveStore.GetStatus()));
             app.MapGet("/api/audio-archive/recent", (int? limit, WakewordAudioArchiveStore archiveStore) =>
                 Results.Ok(archiveStore.ListRecent(Math.Clamp(limit ?? 20, 1, 100))));
+            app.MapGet("/api/ai-archive", (AiArchiveStore aiArchiveStore) =>
+                Results.Ok(aiArchiveStore.GetStatus()));
+            app.MapGet("/api/ai-archive/recent", (int? limit, AiArchiveStore aiArchiveStore) =>
+                Results.Ok(aiArchiveStore.ListRecent(Math.Clamp(limit ?? 20, 1, 100))));
             app.MapPost("/api/barge-in", async (IAionaBrain brain, CancellationToken ct) =>
             {
                 await brain.TriggerBargeInAsync(ct);
@@ -503,11 +520,13 @@ public static class Program
             });
 
             var archiveStore = app.Services.GetRequiredService<WakewordAudioArchiveStore>();
+            var aiArchiveStore = app.Services.GetRequiredService<AiArchiveStore>();
             Log.Information(
-                "Aiona.Host (.NET 10 NativeAOT) starting on {Platform} (Env={Environment}, AudioArchiveActive={AudioArchiveActive})",
+                "Aiona.Host (.NET 10 NativeAOT) starting on {Platform} (Env={Environment}, AudioArchiveActive={AudioArchiveActive}, AiArchiveActive={AiArchiveActive})",
                 PlatformEnvironmentInfo.Detect().Platform,
                 app.Environment.EnvironmentName,
-                archiveStore.IsActive);
+                archiveStore.IsActive,
+                aiArchiveStore.IsActive);
             await app.RunAsync();
         }
         finally
