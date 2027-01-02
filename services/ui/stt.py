@@ -1,4 +1,4 @@
-"""Local and cloud Speech-to-Text engines powered by sherpa-onnx (Whisper, Qwen3-ASR), OpenAI, and Gemini."""
+"""Local and cloud Speech-to-Text engines powered by sherpa-onnx (Whisper, Qwen3-ASR, Parakeet TDT), OpenAI, and Gemini."""
 
 from __future__ import annotations
 
@@ -61,6 +61,27 @@ _QWEN3_ASR_PREFIXES: tuple[str, ...] = (
     "sherpa-onnx/",
     "qwen:",
     "qwen/",
+)
+
+PARAKEET_TDT_MODELS: dict[str, str] = {
+    "parakeet-tdt": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    "parakeet-tdt-0.6b-v3": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    "parakeet-tdt-0.6b-v3-int8": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    "parakeet-tdt-0.6b-v2": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+    "parakeet-tdt-0.6b-v2-int8": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+    "parakeet-tdt-0.6b-v2-fp16": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-fp16.tar.bz2",
+    "parakeet-tdt-110m": "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
+    "parakeet-tdt-110m-int8": "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
+}
+_PARAKEET_PREFIXES: tuple[str, ...] = (
+    "sherpa_onnx:",
+    "sherpa_onnx/",
+    "sherpa-onnx:",
+    "sherpa-onnx/",
+    "nvidia:",
+    "nvidia/",
+    "nemo:",
+    "nemo/",
 )
 
 _LANGUAGE_NAME_TO_CODE: dict[str, str] = {
@@ -171,12 +192,41 @@ def normalize_qwen3_asr_model(model_id: str) -> str:
     return raw or "qwen3-asr-0.6b"
 
 
+def is_parakeet_tdt_model(model_id: str) -> bool:
+    """Return True when model_id selects a sherpa-onnx NVIDIA NeMo Parakeet TDT model or directory."""
+    raw = (model_id or "").strip()
+    if not raw:
+        return False
+    lower = normalize_parakeet_tdt_model(raw).lower()
+    if lower in PARAKEET_TDT_MODELS or "parakeet-tdt" in lower or "parakeet_tdt" in lower:
+        return True
+    candidate = Path(raw).expanduser()
+    return (
+        candidate.is_dir()
+        and any(candidate.rglob("*joiner*.onnx"))
+        and "parakeet" in candidate.name.lower()
+    )
+
+
+def normalize_parakeet_tdt_model(model_id: str) -> str:
+    """Strip optional provider prefix and normalize a Parakeet TDT model identifier."""
+    raw = (model_id or "").strip()
+    lower = raw.lower()
+    for prefix in _PARAKEET_PREFIXES:
+        if lower.startswith(prefix):
+            return raw[len(prefix) :].strip() or "parakeet-tdt-0.6b-v3"
+    return raw or "parakeet-tdt-0.6b-v3"
+
+
 def list_supported_stt_models() -> list[str]:
-    """Return all supported local sherpa-onnx (Whisper + Qwen3-ASR), OpenAI, and Gemini STT model IDs."""
+    """Return all supported local sherpa-onnx (Whisper, Qwen3-ASR, Parakeet TDT), OpenAI, and Gemini STT model IDs."""
     return [
         *STT_MODELS.keys(),
         "qwen3-asr-0.6b",
         "qwen3-asr-1.7b",
+        "parakeet-tdt-0.6b-v3",
+        "parakeet-tdt-0.6b-v2",
+        "parakeet-tdt-110m",
         *OPENAI_STT_MODELS,
         *GEMINI_STT_MODELS,
     ]
@@ -329,6 +379,21 @@ def ensure_qwen3_asr_model_dir(model_id: str, models_dir: Path) -> Path:
     return target_dir
 
 
+def ensure_parakeet_tdt_model_dir(model_id: str, models_dir: Path) -> Path:
+    """Ensure the specified sherpa-onnx NVIDIA NeMo Parakeet TDT archive is downloaded and extracted."""
+    spec = normalize_parakeet_tdt_model(model_id)
+    candidate = Path(spec).expanduser()
+    if candidate.is_dir():
+        return candidate.resolve()
+
+    archive_name = PARAKEET_TDT_MODELS.get(spec.lower())
+    if archive_name is None:
+        valid = ", ".join(["parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v2", "parakeet-tdt-110m"])
+        raise ValueError(f"Unknown Parakeet TDT model '{model_id}'. Choose one of [{valid}] or a directory path.")
+
+    return _download_and_extract_asr_archive(archive_name, models_dir, ready_glob="*tokens.txt")
+
+
 class _BaseSherpaOfflineSttEngine:
     """Shared thread-safe offline decoding lifecycle for sherpa_onnx recognizers."""
 
@@ -446,6 +511,29 @@ class Qwen3AsrSttEngine(_BaseSherpaOfflineSttEngine):
             num_threads=self.num_threads,
             sample_rate=SAMPLE_RATE,
             provider="cpu",
+        )
+
+
+class ParakeetTdtSttEngine(_BaseSherpaOfflineSttEngine):
+    """Thread-safe wrapper around sherpa_onnx.OfflineRecognizer.from_transducer (NeMo Parakeet TDT)."""
+
+    def _create_recognizer(self) -> sherpa_onnx.OfflineRecognizer:
+        model_dir = ensure_parakeet_tdt_model_dir(self.model_id, self.models_dir)
+        encoder = _pick_model_file(model_dir, "*encoder.int8.onnx", "*encoder*.onnx")
+        decoder = _pick_model_file(model_dir, "*decoder.int8.onnx", "*decoder*.onnx")
+        joiner = _pick_model_file(model_dir, "*joiner.int8.onnx", "*joiner*.onnx")
+        tokens = _pick_model_file(model_dir, "*tokens.txt", "*tokens.txt")
+
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(encoder),
+            decoder=str(decoder),
+            joiner=str(joiner),
+            tokens=str(tokens),
+            num_threads=self.num_threads,
+            sample_rate=SAMPLE_RATE,
+            decoding_method="greedy_search",
+            provider="cpu",
+            model_type="nemo_transducer",
         )
 
 
@@ -707,8 +795,8 @@ def create_stt_engine(
     openai_base_url: Optional[str] = None,
     gemini_api_key: Optional[str] = None,
     gemini_base_url: Optional[str] = None,
-) -> WhisperSttEngine | Qwen3AsrSttEngine | OpenAiSttEngine | GeminiSttEngine:
-    """Create a local sherpa-onnx (Whisper / Qwen3-ASR) engine or an OpenAI/Gemini cloud STT engine."""
+) -> WhisperSttEngine | Qwen3AsrSttEngine | ParakeetTdtSttEngine | OpenAiSttEngine | GeminiSttEngine:
+    """Create a local sherpa-onnx (Whisper / Qwen3-ASR / Parakeet TDT) or cloud STT engine."""
     if is_gemini_stt_model(model_id):
         return GeminiSttEngine(
             model_id=model_id,
@@ -730,6 +818,19 @@ def create_stt_engine(
             model_id=model_id,
             models_dir=models_dir,
             language=language,
+            language_candidates=language_candidates,
+            num_threads=num_threads,
+        )
+
+    if is_parakeet_tdt_model(model_id):
+        norm_pk = normalize_parakeet_tdt_model(model_id).lower()
+        effective_lang = language
+        if not effective_lang and ("v2" in norm_pk or "110m" in norm_pk):
+            effective_lang = "en"
+        return ParakeetTdtSttEngine(
+            model_id=model_id,
+            models_dir=models_dir,
+            language=effective_lang,
             language_candidates=language_candidates,
             num_threads=num_threads,
         )

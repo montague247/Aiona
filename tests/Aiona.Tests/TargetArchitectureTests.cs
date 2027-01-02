@@ -88,6 +88,13 @@ public sealed class TargetArchitectureTests
         Assert.True(SttModelHelper.IsQwen3AsrModel("qwen3-asr-0.6b"));
         Assert.True(SttModelHelper.IsQwen3AsrModel("qwen:qwen3-asr-1.7b"));
         Assert.False(SttModelHelper.IsCloudSttModel("qwen3-asr-0.6b"));
+        Assert.Contains(registry.Models, static m =>
+            m.Provider == "sherpa_onnx" && m.Id == "parakeet-tdt-0.6b-v3" && m.Modality == "stt");
+        Assert.Contains(registry.Models, static m =>
+            m.Provider == "sherpa_onnx" && m.Id == "parakeet-tdt-0.6b-v2" && m.Modality == "stt");
+        Assert.True(SttModelHelper.IsParakeetTdtModel("parakeet-tdt-0.6b-v3"));
+        Assert.True(SttModelHelper.IsParakeetTdtModel("nvidia:parakeet-tdt-0.6b-v2"));
+        Assert.False(SttModelHelper.IsCloudSttModel("parakeet-tdt-0.6b-v3"));
     }
 
     [Fact]

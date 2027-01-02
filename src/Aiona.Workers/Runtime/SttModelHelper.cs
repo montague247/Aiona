@@ -69,6 +69,31 @@ public static class SttModelHelper
     }
 
     /// <summary>
+    /// Returns true when <paramref name="modelId"/> selects a local sherpa-onnx NVIDIA NeMo Parakeet TDT model.
+    /// </summary>
+    public static bool IsParakeetTdtModel(string? modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        var normalized = StripProviderPrefix(
+            modelId,
+            string.Empty,
+            "sherpa_onnx:",
+            "sherpa_onnx/",
+            "sherpa-onnx:",
+            "sherpa-onnx/",
+            "nvidia:",
+            "nvidia/",
+            "nemo:",
+            "nemo/");
+        return normalized.Contains("parakeet-tdt", StringComparison.OrdinalIgnoreCase)
+               || normalized.Contains("parakeet_tdt", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Returns true if <paramref name="modelId"/> targets any external cloud STT provider.
     /// </summary>
     public static bool IsCloudSttModel(string? modelId) =>

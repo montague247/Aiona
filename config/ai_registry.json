@@ -3918,6 +3918,97 @@
       "input_sample_rate_hz": 16000
     },
     {
+      "id": "parakeet-tdt-0.6b-v3",
+      "display_name": "NVIDIA Parakeet TDT 0.6B v3 (Multilingual INT8)",
+      "provider": "sherpa_onnx",
+      "family": "parakeet-tdt",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl"
+      ],
+      "parameter_size": "0.6B",
+      "quantization": "ONNX-INT8",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "CC-BY-4.0",
+      "status": "active",
+      "resource_requirements": {
+        "min_ram_gb": 4,
+        "recommended_ram_gb": 8,
+        "min_vram_gb": 0,
+        "hardware_targets": [
+          "apple_silicon_mps",
+          "cuda",
+          "cpu"
+        ]
+      },
+      "input_sample_rate_hz": 16000
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v2",
+      "display_name": "NVIDIA Parakeet TDT 0.6B v2 (English INT8)",
+      "provider": "sherpa_onnx",
+      "family": "parakeet-tdt",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": false,
+        "multilingual": false
+      },
+      "languages": [
+        "en"
+      ],
+      "parameter_size": "0.6B",
+      "quantization": "ONNX-INT8",
+      "latency_profile": "low",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "CC-BY-4.0",
+      "status": "active",
+      "resource_requirements": {
+        "min_ram_gb": 4,
+        "recommended_ram_gb": 8,
+        "min_vram_gb": 0,
+        "hardware_targets": [
+          "apple_silicon_mps",
+          "cuda",
+          "cpu"
+        ]
+      },
+      "input_sample_rate_hz": 16000
+    },
+    {
       "id": "wespeaker-resnet34-lm",
       "display_name": "WeSpeaker ResNet34-LM",
       "provider": "sherpa_onnx",

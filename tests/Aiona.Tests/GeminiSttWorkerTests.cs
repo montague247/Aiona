@@ -18,6 +18,7 @@ public sealed class GeminiSttWorkerTests
     [InlineData("whisper-base", false, "whisper-base", false)]
     [InlineData("whisper-large-v3", false, "whisper-large-v3", false)]
     [InlineData("qwen3-asr-1.7b", false, "qwen3-asr-1.7b", false)]
+    [InlineData("parakeet-tdt-0.6b-v3", false, "parakeet-tdt-0.6b-v3", false)]
     public void ModelDetectionAndNormalization_WorkAsExpected(
         string input,
         bool expectedGemini,
