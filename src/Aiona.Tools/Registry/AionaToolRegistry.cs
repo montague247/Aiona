@@ -47,22 +47,23 @@ public sealed class AionaToolRegistry : IToolRegistry
         ToolExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        if (!_tools.TryGetValue(toolName, out var tool))
+        if (!TryResolveTool(toolName, out var tool) || tool is null)
         {
             return new ToolResult(toolName, false, """{"error":"unknown_tool"}""", $"Tool {toolName} is not registered.");
         }
 
+        var canonicalName = tool.Descriptor.Name;
         var challenge = _policy.Evaluate(tool.Descriptor, argumentsJson, context, out var denialReason);
         if (denialReason is not null)
         {
-            _log.Warning("Tool {Tool} denied for speaker {Speaker}: {Reason}", toolName, context.Speaker.SpeakerId, denialReason);
-            return new ToolResult(toolName, false, """{"error":"policy_denied"}""", denialReason);
+            _log.Warning("Tool {Tool} denied for speaker {Speaker}: {Reason}", canonicalName, context.Speaker.SpeakerId, denialReason);
+            return new ToolResult(canonicalName, false, """{"error":"policy_denied"}""", denialReason);
         }
 
         if (challenge is not null)
         {
             return new ToolResult(
-                toolName,
+                canonicalName,
                 Succeeded: false,
                 SummaryJson: """{"status":"confirmation_required"}""",
                 SpokenHint: challenge.PromptText,
@@ -70,7 +71,28 @@ public sealed class AionaToolRegistry : IToolRegistry
                 ConfirmationChallenge: challenge);
         }
 
-        _log.Information("Executing tool {Tool} for {Speaker} (turn={TurnId})", toolName, context.Speaker.SpeakerId, context.TurnId);
+        _log.Information("Executing tool {Tool} for {Speaker} (turn={TurnId})", canonicalName, context.Speaker.SpeakerId, context.TurnId);
         return await tool.ExecuteAsync(argumentsJson, context, cancellationToken);
+    }
+
+    private bool TryResolveTool(string toolName, out IAionaTool? tool)
+    {
+        if (_tools.TryGetValue(toolName, out tool))
+        {
+            return true;
+        }
+
+        var dotted = toolName.Replace('_', '.');
+        foreach (var pair in _tools)
+        {
+            if (string.Equals(pair.Key.Replace('_', '.'), dotted, StringComparison.OrdinalIgnoreCase))
+            {
+                tool = pair.Value;
+                return true;
+            }
+        }
+
+        tool = null;
+        return false;
     }
 }

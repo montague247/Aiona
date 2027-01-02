@@ -95,11 +95,13 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
     {
         var sw = Stopwatch.StartNew();
         var msgs = BuildMessages(request);
+        var tools = BuildTools(request.Tools);
         var payload = new OllamaChatRequestPayload(
             request.ModelId,
             msgs,
             Stream: true,
-            new OllamaOptionsPayload(request.Temperature));
+            new OllamaOptionsPayload(request.Temperature),
+            Tools: tools);
 
         using var httpReq = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/chat")
         {
@@ -113,6 +115,8 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         var sb = new StringBuilder();
+        var thinkingSb = new StringBuilder();
+        var toolCalls = new List<ChatToolCall>();
         long? firstTokenMs = null;
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
@@ -120,6 +124,12 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
             if (string.IsNullOrWhiteSpace(line)) continue;
 
             var parsed = JsonSerializer.Deserialize(line, OllamaJsonContext.Default.OllamaChatStreamLine);
+            if (parsed?.Message?.Thinking is { Length: > 0 } thinkingDelta)
+            {
+                firstTokenMs ??= sw.ElapsedMilliseconds;
+                thinkingSb.Append(thinkingDelta);
+            }
+
             if (parsed?.Message?.Content is { Length: > 0 } delta)
             {
                 if (firstTokenMs is null)
@@ -135,6 +145,25 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
                 yield return new LlmStreamChunk(delta, IsCompleted: false);
             }
 
+            if (parsed?.Message?.ToolCalls is { Count: > 0 } chunkCalls)
+            {
+                firstTokenMs ??= sw.ElapsedMilliseconds;
+                foreach (var call in chunkCalls)
+                {
+                    var name = call.Function?.Name?.Trim();
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        continue;
+                    }
+
+                    var callId = string.IsNullOrWhiteSpace(call.Id)
+                        ? $"call_{toolCalls.Count}"
+                        : call.Id.Trim();
+                    var argsJson = SerializeArgumentsElement(call.Function?.Arguments ?? default);
+                    toolCalls.Add(new ChatToolCall(callId, name, argsJson));
+                }
+            }
+
             if (parsed?.Done == true)
             {
                 break;
@@ -143,15 +172,18 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
 
         sw.Stop();
         var full = sb.ToString().Trim();
-        var (speakable, thinking) = SplitThinking(full, request.StripThinking);
-        var final = new LlmCompletionResponse(request.ModelId, full, speakable, thinking, [], sw.ElapsedMilliseconds);
+        var (speakable, tagThinking) = SplitThinking(full, request.StripThinking);
+        var nativeThinking = thinkingSb.ToString().Trim();
+        var combinedThinking = MergeThinking(nativeThinking, tagThinking);
+        var final = new LlmCompletionResponse(request.ModelId, full, speakable, combinedThinking, toolCalls, sw.ElapsedMilliseconds);
         _log.Information(
-            "[Ollama] Completed {Model} in {ElapsedMs}ms (firstTokenMs={FirstTokenMs}, speakableChars={SpeakableChars}, thinkingChars={ThinkingChars})",
+            "[Ollama] Completed {Model} in {ElapsedMs}ms (firstTokenMs={FirstTokenMs}, speakableChars={SpeakableChars}, thinkingChars={ThinkingChars}, toolCalls={ToolCallCount})",
             request.ModelId,
             sw.ElapsedMilliseconds,
             firstTokenMs ?? sw.ElapsedMilliseconds,
             speakable.Length,
-            thinking.Length);
+            combinedThinking.Length,
+            toolCalls.Count);
         yield return new LlmStreamChunk(string.Empty, IsCompleted: true, final);
     }
 
@@ -177,10 +209,83 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
 
         foreach (var msg in req.Messages)
         {
-            list.Add(new OllamaChatMessagePayload(msg.Role, msg.Content));
+            List<OllamaToolCallPayload>? toolCalls = null;
+            if (msg.ToolCalls is { Count: > 0 })
+            {
+                toolCalls = new List<OllamaToolCallPayload>(msg.ToolCalls.Count);
+                for (var i = 0; i < msg.ToolCalls.Count; i++)
+                {
+                    var call = msg.ToolCalls[i];
+                    var argsElem = ParseJsonElementOrEmptyObject(call.ArgumentsJson);
+                    toolCalls.Add(new OllamaToolCallPayload(
+                        Id: call.CallId,
+                        Function: new OllamaToolCallFunctionPayload(Index: i, Name: call.ToolName, Arguments: argsElem)));
+                }
+            }
+
+            list.Add(new OllamaChatMessagePayload(
+                Role: msg.Role,
+                Content: msg.Content,
+                ToolCalls: toolCalls,
+                ToolName: msg.ToolName,
+                ToolCallId: msg.ToolCallId));
         }
 
         return list;
+    }
+
+    private static List<OllamaToolDefinitionPayload>? BuildTools(IReadOnlyList<LlmToolDefinition>? tools)
+    {
+        if (tools is null || tools.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new List<OllamaToolDefinitionPayload>(tools.Count);
+        foreach (var tool in tools)
+        {
+            list.Add(new OllamaToolDefinitionPayload(
+                Type: "function",
+                Function: new OllamaToolFunctionPayload(
+                    Name: tool.Name,
+                    Description: tool.Description,
+                    Parameters: ParseJsonElementOrEmptyObject(tool.ParametersSchemaJson))));
+        }
+
+        return list;
+    }
+
+    private static JsonElement ParseJsonElementOrEmptyObject(string? json)
+    {
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                return doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        using var fallback = JsonDocument.Parse("{}");
+        return fallback.RootElement.Clone();
+    }
+
+    private static string SerializeArgumentsElement(JsonElement element) =>
+        element.ValueKind switch
+        {
+            JsonValueKind.Object => element.GetRawText(),
+            JsonValueKind.String => string.IsNullOrWhiteSpace(element.GetString()) ? "{}" : element.GetString()!,
+            _ => "{}",
+        };
+
+    private static string MergeThinking(string nativeThinking, string tagThinking)
+    {
+        if (string.IsNullOrWhiteSpace(nativeThinking)) return tagThinking;
+        if (string.IsNullOrWhiteSpace(tagThinking)) return nativeThinking;
+        return $"{nativeThinking}\n{tagThinking}";
     }
 
     public static (string Speakable, string Thinking) SplitThinking(string raw, bool stripThinking)

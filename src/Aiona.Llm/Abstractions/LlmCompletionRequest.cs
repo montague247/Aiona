@@ -6,4 +6,5 @@ public sealed record LlmCompletionRequest(
     IReadOnlyList<ChatMessageDto> Messages,
     double Temperature = 0.7,
     bool StripThinking = true,
-    IReadOnlyList<string>? ToolNames = null);
+    IReadOnlyList<string>? ToolNames = null,
+    IReadOnlyList<LlmToolDefinition>? Tools = null);

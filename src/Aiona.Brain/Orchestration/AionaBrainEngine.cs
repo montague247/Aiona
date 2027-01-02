@@ -303,6 +303,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         IReadOnlyList<string>? availableTools = null;
         var executedTools = new List<string>();
         var fullText = new System.Text.StringBuilder();
+        var nativeThinking = new System.Text.StringBuilder();
         long? firstTokenMs = null;
 
         try
@@ -319,6 +320,9 @@ public sealed partial class AionaBrainEngine : IAionaBrain
             var session = _working.GetOrCreateSession(turn.SessionId);
             var relevantTools = _tools.SelectRelevant(turn.Utterance, _options.MaxToolsPerTurn);
             availableTools = relevantTools.Select(static t => t.Name).ToList();
+            var toolDefs = relevantTools
+                .Select(static t => new LlmToolDefinition(t.Name, t.Description, t.ParametersSchemaJson, t.TtsFormattingHint))
+                .ToList();
             var registeredSpeakers = await LoadRegisteredSpeakerNamesAsync(turn, ct);
             sysPrompt = BuildSystemPrompt(turn, recall, relevantTools, selectedModel, registeredSpeakers);
 
@@ -333,13 +337,6 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 })
                 .ToList();
             historyMessages = chatMessages.Select(static m => new AiArchiveMessageRecord(m.Role, m.Content)).ToList();
-
-            var req = new LlmCompletionRequest(
-                ModelId: selectedModel,
-                SystemPrompt: sysPrompt,
-                Messages: chatMessages,
-                StripThinking: true,
-                ToolNames: availableTools);
 
             lock (_gate)
             {
@@ -356,35 +353,138 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 turn.Speaker.DisplayName,
                 turn.Utterance);
 
-            async IAsyncEnumerable<string> StreamSpeakableDeltas([EnumeratorCancellation] CancellationToken streamCt)
+            const int maxToolRounds = 4;
+            var conversationMessages = new List<ChatMessageDto>(chatMessages);
+            var spokenParts = new List<string>();
+            string? lastToolSpokenHint = null;
+
+            for (var round = 0; round <= maxToolRounds; round++)
             {
-                await foreach (var chunk in _chatClient.StreamAsync(req, streamCt))
+                var roundReq = new LlmCompletionRequest(
+                    ModelId: selectedModel,
+                    SystemPrompt: sysPrompt,
+                    Messages: conversationMessages,
+                    StripThinking: true,
+                    ToolNames: availableTools,
+                    Tools: toolDefs);
+
+                LlmCompletionResponse? roundResponse = null;
+                var roundRawText = new System.Text.StringBuilder();
+
+                async IAsyncEnumerable<string> StreamRoundDeltas([EnumeratorCancellation] CancellationToken streamCt)
                 {
-                    if (!string.IsNullOrEmpty(chunk.DeltaText))
+                    await foreach (var chunk in _chatClient.StreamAsync(roundReq, streamCt))
                     {
-                        firstTokenMs ??= sw.ElapsedMilliseconds;
-                        fullText.Append(chunk.DeltaText);
-                        yield return chunk.DeltaText;
+                        if (!string.IsNullOrEmpty(chunk.DeltaText))
+                        {
+                            firstTokenMs ??= sw.ElapsedMilliseconds;
+                            roundRawText.Append(chunk.DeltaText);
+                            fullText.Append(chunk.DeltaText);
+                            yield return chunk.DeltaText;
+                        }
+
+                        if (chunk.IsCompleted && chunk.FinalResponse is not null)
+                        {
+                            roundResponse = chunk.FinalResponse;
+                        }
                     }
+                }
+
+                await foreach (var sentence in SentenceChunker.ChunkToSentencesAsync(StreamRoundDeltas(ct), ct))
+                {
+                    var speakableSentence = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(sentence, stripThinking: true).Speakable;
+                    if (string.IsNullOrWhiteSpace(speakableSentence)) continue;
+
+                    spokenParts.Add(speakableSentence);
+                    _log.Information(
+                        "[AI Response] turn={TurnId} model={Model} lang={Language}: {Text}",
+                        turn.TurnId,
+                        selectedModel,
+                        turn.Language,
+                        speakableSentence);
+                    await SpeakSafelyAsync(turn.TurnId, speakableSentence, turn.Language, ct);
+                }
+
+                if (!string.IsNullOrWhiteSpace(roundResponse?.ThinkingText))
+                {
+                    if (nativeThinking.Length > 0)
+                    {
+                        nativeThinking.AppendLine();
+                    }
+
+                    nativeThinking.Append(roundResponse.ThinkingText.Trim());
+                }
+
+                var pendingCalls = roundResponse?.ToolCalls ?? [];
+                if (pendingCalls.Count == 0 || round == maxToolRounds)
+                {
+                    break;
+                }
+
+                conversationMessages.Add(new ChatMessageDto(
+                    Role: "assistant",
+                    Content: roundRawText.ToString(),
+                    ToolCalls: pendingCalls));
+
+                var toolCtx = new ToolExecutionContext(turn.TurnId, turn.SessionId, turn.Room, turn.Speaker);
+                foreach (var call in pendingCalls)
+                {
+                    _log.Information(
+                        "[AI Tool Call] turn={TurnId} tool={Tool} callId={CallId} args={ArgsJson}",
+                        turn.TurnId,
+                        call.ToolName,
+                        call.CallId,
+                        call.ArgumentsJson);
+
+                    var toolResult = await _tools.ExecuteAsync(call.ToolName, call.ArgumentsJson, toolCtx, ct);
+                    executedTools.Add(toolResult.ToolName);
+                    if (!string.IsNullOrWhiteSpace(toolResult.SpokenHint))
+                    {
+                        lastToolSpokenHint = toolResult.SpokenHint;
+                    }
+
+                    _log.Information(
+                        "[AI Tool Result] turn={TurnId} tool={Tool} succeeded={Succeeded} hint=\"{SpokenHint}\"",
+                        turn.TurnId,
+                        toolResult.ToolName,
+                        toolResult.Succeeded,
+                        toolResult.SpokenHint);
+
+                    var toolPayload = !string.IsNullOrWhiteSpace(toolResult.SummaryJson)
+                        ? toolResult.SummaryJson
+                        : toolResult.SpokenHint;
+                    conversationMessages.Add(new ChatMessageDto(
+                        Role: "tool",
+                        Content: toolPayload,
+                        ToolCallId: call.CallId,
+                        ToolName: toolResult.ToolName));
                 }
             }
 
-            await foreach (var sentence in SentenceChunker.ChunkToSentencesAsync(StreamSpeakableDeltas(ct), ct))
-            {
-                var speakableSentence = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(sentence, stripThinking: true).Speakable;
-                if (string.IsNullOrWhiteSpace(speakableSentence)) continue;
+            var rawOutput = fullText.ToString().Trim();
+            var (_, tagThinking) = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(rawOutput, stripThinking: true);
+            var thinkingContent = string.IsNullOrWhiteSpace(tagThinking)
+                ? nativeThinking.ToString().Trim()
+                : string.IsNullOrWhiteSpace(nativeThinking.ToString())
+                    ? tagThinking
+                    : $"{nativeThinking.ToString().Trim()}\n{tagThinking}";
 
+            var finalContent = spokenParts.Count > 0
+                ? string.Join(" ", spokenParts).Trim()
+                : Aiona.Llm.Clients.OllamaChatClient.SplitThinking(rawOutput, stripThinking: true).Speakable;
+
+            if (string.IsNullOrWhiteSpace(finalContent) && !string.IsNullOrWhiteSpace(lastToolSpokenHint))
+            {
+                finalContent = lastToolSpokenHint;
                 _log.Information(
-                    "[AI Response] turn={TurnId} model={Model} lang={Language}: {Text}",
+                    "[AI Response] turn={TurnId} model={Model} lang={Language} (tool fallback): {Text}",
                     turn.TurnId,
                     selectedModel,
                     turn.Language,
-                    speakableSentence);
-                await SpeakSafelyAsync(turn.TurnId, speakableSentence, turn.Language, ct);
+                    finalContent);
+                await SpeakSafelyAsync(turn.TurnId, finalContent, turn.Language, ct);
             }
 
-            var rawOutput = fullText.ToString().Trim();
-            var (finalContent, thinkingContent) = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(rawOutput, stripThinking: true);
             _working.AppendTurn(turn.SessionId, new WorkingTurn("assistant", "Aiona", turn.Language, finalContent, DateTimeOffset.UtcNow));
 
             if (string.IsNullOrWhiteSpace(finalContent))
@@ -817,7 +917,8 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
         if (tools.Count > 0)
         {
-            parts.Add("Available tools: " + string.Join("; ", tools.Select(t => $"{t.Name} ({t.Description})")));
+            parts.Add("- Tool usage: Call available tools directly when an action or live lookup is needed (e.g., `aiona.speaker.register` to enroll a new speaker or ask for their name, `aiona.speaker.list` to check registered speakers, reminders, memory, diagnostics), passing the user's language code, and summarize the tool result naturally for speech.");
+            parts.Add("- Available tools: " + string.Join("; ", tools.Select(t => $"{t.Name} ({t.Description})")));
         }
 
         return string.Join("\n", parts);
