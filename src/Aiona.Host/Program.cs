@@ -128,6 +128,7 @@ public static class Program
             });
             builder.Services.AddSingleton<ITtsWorker>(sp =>
             {
+                var env = sp.GetRequiredService<IHostEnvironment>();
                 var platform = PlatformEnvironmentInfo.Detect();
                 var pythonPath = Path.Combine(repoRoot, platform.DefaultWorkerPythonRelativePath);
                 var ttsServiceDir = Path.Combine(repoRoot, "services", "tts");
@@ -135,11 +136,18 @@ public static class Program
 
                 if (options.TtsEnabled && File.Exists(pythonPath) && Directory.Exists(ttsServiceDir))
                 {
+                    var archiveTts = audioArchiveOptions.IsActive(env.IsDevelopment())
+                                     && audioArchiveOptions.CaptureTts;
                     return new PythonTtsWorker(
                         new TtsWorkerOptions(
                             RepoRoot: repoRoot,
                             PythonExecutablePath: pythonPath,
-                            DefaultVoice: options.TtsVoice),
+                            DefaultVoice: options.TtsVoice,
+                            ArchiveAudio: archiveTts,
+                            ArchiveDirectory: audioArchiveOptions.ArchiveDirectory,
+                            EnvironmentName: env.EnvironmentName,
+                            NodeId: options.NodeId,
+                            Room: options.Room),
                         sp.GetRequiredService<IWorkerSupervisor>(),
                         aiArchive: aiArchive);
                 }

@@ -8,10 +8,10 @@ using Serilog;
 
 namespace Aiona.Workers.Runtime;
 
-/// <summary>Manages archived matched wake-word and spoken STT utterance audio WAVs and metadata sidecars.</summary>
+/// <summary>Manages archived matched wake-word, STT utterance, and TTS audio WAVs and metadata sidecars.</summary>
 public sealed class WakewordAudioArchiveStore
 {
-    private static readonly string[] ArchiveSubdirectories = ["wakeword", "utterances"];
+    private static readonly string[] ArchiveSubdirectories = ["wakeword", "utterances", "tts"];
 
     private readonly AudioArchiveOptions _options;
     private readonly bool _isDevelopment;
@@ -106,6 +106,44 @@ public sealed class WakewordAudioArchiveStore
             cancellationToken: cancellationToken);
     }
 
+    public Task<AudioArchiveRecord?> RecordTtsAudioAsync(
+        TtsSpeakRequest request,
+        string resolvedVoice,
+        string source,
+        ReadOnlyMemory<short> pcm16Samples = default,
+        int sampleRate = 24_000,
+        string nodeId = "local",
+        string room = "default",
+        string? existingMetadataPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsActive || !_options.CaptureTts)
+        {
+            return Task.FromResult<AudioArchiveRecord?>(null);
+        }
+
+        return PersistArchiveRecordAsync(
+            existingMetadataPath: existingMetadataPath,
+            subdir: "tts",
+            idPrefix: "tts",
+            kind: "tts",
+            capturedAtUtc: DateTimeOffset.UtcNow,
+            modelId: resolvedVoice,
+            phrase: request.Text,
+            score: 1.0,
+            threshold: 0.0,
+            debounceSeconds: 0.0,
+            nodeId: nodeId,
+            room: room,
+            source: source,
+            pcm16Samples: pcm16Samples,
+            sampleRate: sampleRate,
+            speakerId: null,
+            transcript: request.Text,
+            language: request.Language,
+            cancellationToken: cancellationToken);
+    }
+
     public AudioArchiveStatus GetStatus()
     {
         int entries = 0;
@@ -139,7 +177,8 @@ public sealed class WakewordAudioArchiveStore
             WakewordPreRollSeconds: _options.WakewordPreRollSeconds,
             EntryCount: entries,
             TotalBytes: bytes,
-            CaptureUtterances: _options.CaptureUtterances);
+            CaptureUtterances: _options.CaptureUtterances,
+            CaptureTts: _options.CaptureTts);
     }
 
     public IReadOnlyList<AudioArchiveRecord> ListRecent(int limit = 20)

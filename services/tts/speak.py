@@ -548,6 +548,7 @@ class PiperTtsService:
         device: Optional[int | str] = None,
         stop_event: Optional[threading.Event] = None,
         on_audio_chunk: Optional[Callable[[np.ndarray, int], None]] = None,
+        on_audio_synthesized: Optional[Callable[[np.ndarray, int, str], None]] = None,
         audio_prompt_path: Optional[Path | str] = None,
         exaggeration: float = 0.5,
         cfg_weight: float = 0.5,
@@ -566,6 +567,8 @@ class PiperTtsService:
             cfg_weight=cfg_weight,
             temperature=temperature,
         )
+        if on_audio_synthesized is not None:
+            on_audio_synthesized(audio, sample_rate, resolved_id)
         duration_sec = audio.size / float(sample_rate) if sample_rate > 0 else 0.0
         completed = self.play_audio(
             audio=audio,

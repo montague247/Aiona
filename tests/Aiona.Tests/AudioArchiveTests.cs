@@ -38,6 +38,8 @@ public sealed class AudioArchiveTests
             "enabled": true,
             "archive_dir": "custom/archive",
             "capture_wakeword_matches": false,
+            "capture_utterances": true,
+            "capture_tts": false,
             "wakeword_pre_roll_seconds": 3.5,
             "max_retention_days": 14
           }
@@ -50,6 +52,8 @@ public sealed class AudioArchiveTests
         Assert.True(parsed.AudioArchive!.Enabled);
         Assert.Equal("custom/archive", parsed.AudioArchive.ArchiveDirectory);
         Assert.False(parsed.AudioArchive.CaptureWakewordMatches);
+        Assert.True(parsed.AudioArchive.CaptureUtterances);
+        Assert.False(parsed.AudioArchive.CaptureTts);
         Assert.Equal(3.5, parsed.AudioArchive.WakewordPreRollSeconds, precision: 2);
         Assert.Equal(14, parsed.AudioArchive.MaxRetentionDays);
     }
@@ -144,5 +148,56 @@ public sealed class AudioArchiveTests
         Assert.NotNull(evt);
         Assert.Equal("/tmp/ww.wav", evt!.AudioArchivePath);
         Assert.Equal("/tmp/ww.json", evt.MetadataArchivePath);
+    }
+
+    [Fact]
+    public async Task WakewordAudioArchiveStore_RecordsTtsAudioAndMetadataUnderTtsSubdirectory()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"aiona_tts_arch_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var store = new WakewordAudioArchiveStore(
+                new AudioArchiveOptions(Enabled: true, ArchiveDirectory: "archive"),
+                tmp,
+                environmentName: "Development",
+                isDevelopment: true);
+
+            var ttsRequest = new TtsSpeakRequest("turn_tts_arch", "Hallo Aiona.", "chatterbox-v3:de", "de");
+            var samples = new short[] { 1200, -1200, 2400, -2400, 600, -600 };
+
+            var record = await store.RecordTtsAudioAsync(
+                ttsRequest,
+                resolvedVoice: "chatterbox-v3:de",
+                source: "tts_worker",
+                pcm16Samples: samples,
+                sampleRate: 24_000,
+                nodeId: "desk",
+                room: "office");
+
+            Assert.NotNull(record);
+            Assert.Equal("tts", record!.Kind);
+            Assert.Equal("chatterbox-v3:de", record.ModelId);
+            Assert.Equal("Hallo Aiona.", record.Transcript);
+            Assert.Equal("de", record.Language);
+            Assert.Equal(24_000, record.SampleRate);
+            Assert.Equal(samples.Length, record.NumSamples);
+
+            var dayDir = Path.Combine(store.ResolvedDirectory, "tts", record.CapturedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd"));
+            Assert.True(File.Exists(Path.Combine(dayDir, record.AudioFile!)));
+            Assert.True(File.Exists(Path.Combine(dayDir, $"{record.EventId}.json")));
+
+            var status = store.GetStatus();
+            Assert.True(status.CaptureTts);
+            Assert.Equal(1, status.EntryCount);
+
+            var recent = store.ListRecent(10);
+            Assert.Single(recent);
+            Assert.Equal("tts", recent[0].Kind);
+        }
+        finally
+        {
+            Directory.Delete(tmp, recursive: true);
+        }
     }
 }

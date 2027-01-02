@@ -13,4 +13,6 @@ public sealed record TtsWorkerWireMessage(
     [property: JsonPropertyName("dbfs")] double? Dbfs = null,
     [property: JsonPropertyName("bands")] float[]? Bands = null,
     [property: JsonPropertyName("speaking")] bool? Speaking = null,
-    [property: JsonPropertyName("message")] string? Message = null);
+    [property: JsonPropertyName("message")] string? Message = null,
+    [property: JsonPropertyName("audio_archive_path")] string? AudioArchivePath = null,
+    [property: JsonPropertyName("meta_archive_path")] string? MetaArchivePath = null);

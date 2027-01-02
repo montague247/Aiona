@@ -103,6 +103,11 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                 var resolvedVoice = doneMsg?.Voice ?? voiceSpec;
                 var durationSec = doneMsg?.DurationSec;
                 var completed = doneMsg?.Completed ?? true;
+                var audioArchivePath = doneMsg?.AudioArchivePath;
+                if (!string.IsNullOrWhiteSpace(audioArchivePath))
+                {
+                    _log.Information("Archived TTS output audio: {AudioPath}", audioArchivePath);
+                }
                 _log.Information(
                     "[TTS Completed] turn={TurnId} voice={Voice} totalElapsedMs={ElapsedMs}",
                     request.TurnId,
@@ -114,6 +119,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                     durationSec,
                     completed,
                     sw.ElapsedMilliseconds,
+                    audioArchivePath,
                     errorMessage: null).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && speakTimeoutCts.IsCancellationRequested)
@@ -130,6 +136,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                     durationSec: null,
                     completed: false,
                     sw.ElapsedMilliseconds,
+                    audioArchivePath: null,
                     errorMessage: $"TTS timeout after {_speakTimeout.TotalSeconds:F0}s").ConfigureAwait(false);
                 await RestartWorkerAsync().ConfigureAwait(false);
                 throw new TimeoutException(
@@ -144,6 +151,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                     durationSec: null,
                     completed: false,
                     sw.ElapsedMilliseconds,
+                    audioArchivePath: null,
                     errorMessage: ex.Message).ConfigureAwait(false);
                 throw;
             }
@@ -202,18 +210,31 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                 StandardErrorEncoding = Utf8NoBom,
             };
 
+            var archiveDir = Path.IsPathRooted(_options.ArchiveDirectory)
+                ? _options.ArchiveDirectory
+                : Path.Combine(_options.RepoRoot, _options.ArchiveDirectory);
+
             startInfo.ArgumentList.Add("-u");
             startInfo.ArgumentList.Add("-m");
             startInfo.ArgumentList.Add("tts");
             startInfo.ArgumentList.Add("--worker");
             startInfo.ArgumentList.Add("--default-voice");
             startInfo.ArgumentList.Add(_options.DefaultVoice);
+            startInfo.ArgumentList.Add("--audio-archive");
+            startInfo.ArgumentList.Add(_options.ArchiveAudio ? "on" : "off");
+            startInfo.ArgumentList.Add("--archive-dir");
+            startInfo.ArgumentList.Add(archiveDir);
+            startInfo.ArgumentList.Add("--node-id");
+            startInfo.ArgumentList.Add(_options.NodeId);
+            startInfo.ArgumentList.Add("--room");
+            startInfo.ArgumentList.Add(_options.Room);
 
             var existingPyPath = Environment.GetEnvironmentVariable("PYTHONPATH");
             startInfo.Environment["PYTHONPATH"] = string.IsNullOrWhiteSpace(existingPyPath)
                 ? servicesDir
                 : $"{servicesDir}{Path.PathSeparator}{existingPyPath}";
             startInfo.Environment["PYTHONUNBUFFERED"] = "1";
+            startInfo.Environment["AIONA_ENV"] = _options.EnvironmentName;
 
             var proc = new Process { StartInfo = startInfo };
             if (!proc.Start())
@@ -421,6 +442,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
         double? durationSec,
         bool completed,
         long elapsedMs,
+        string? audioArchivePath,
         string? errorMessage)
     {
         if (_aiArchive is null || !_aiArchive.IsActive)
@@ -444,6 +466,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                     TtsText: request.Text,
                     TtsDurationSeconds: durationSec,
                     TtsCompleted: completed,
+                    AudioArchivePath: audioArchivePath,
                     ElapsedMs: elapsedMs,
                     ErrorMessage: errorMessage),
                 CancellationToken.None).ConfigureAwait(false);

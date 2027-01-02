@@ -38,6 +38,7 @@ public sealed record AiArchiveRecord(
     [property: JsonPropertyName("tts_text")] string? TtsText = null,
     [property: JsonPropertyName("tts_duration_seconds")] double? TtsDurationSeconds = null,
     [property: JsonPropertyName("tts_completed")] bool? TtsCompleted = null,
+    [property: JsonPropertyName("audio_archive_path")] string? AudioArchivePath = null,
     [property: JsonPropertyName("first_token_ms")] long? FirstTokenMs = null,
     [property: JsonPropertyName("elapsed_ms")] long? ElapsedMs = null,
     [property: JsonPropertyName("cancelled")] bool? Cancelled = null,

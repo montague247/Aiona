@@ -276,3 +276,49 @@ def archive_utterance_match(
         extra=extra,
         captured_at_utc=captured_at_utc,
     )
+
+
+def archive_tts_audio(
+    samples: np.ndarray,
+    *,
+    archive_dir: Path = DEFAULT_ARCHIVE_DIR,
+    voice_id: str,
+    text: str,
+    language: str,
+    sample_rate: int,
+    channels: int = 1,
+    node_id: str = "local",
+    room: str = "default",
+    source: str = "tts_worker",
+    extra: Optional[dict[str, Any]] = None,
+    captured_at_utc: Optional[datetime] = None,
+) -> ArchivedWakewordMatch:
+    """Persist synthesized TTS PCM16 WAV and metadata under <archive_dir>/tts/<date>/."""
+    arr = np.asarray(samples)
+    if np.issubdtype(arr.dtype, np.floating):
+        pcm16 = np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    else:
+        pcm16 = np.asarray(arr, dtype=np.int16)
+
+    return _write_archived_match(
+        pcm16,
+        archive_dir=archive_dir,
+        subdir="tts",
+        id_prefix="tts",
+        kind="tts",
+        model_id=voice_id,
+        phrase=text,
+        score=1.0,
+        threshold=0.0,
+        debounce_seconds=0.0,
+        node_id=node_id,
+        room=room,
+        source=source,
+        sample_rate=sample_rate,
+        channels=channels,
+        speaker_id=None,
+        transcript=text,
+        language=language,
+        extra=extra,
+        captured_at_utc=captured_at_utc,
+    )

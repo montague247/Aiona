@@ -25,6 +25,11 @@ from tts.speak import (
     PiperTtsService,
     adapt_voice_for_language,
 )
+from wakeword.audio_archive import (
+    DEFAULT_ARCHIVE_DIR,
+    archive_tts_audio,
+    resolve_audio_archive_enabled,
+)
 
 CORONA_BAND_COUNT = 24
 
@@ -83,11 +88,16 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--chatterbox-device", default="auto", choices=("auto", "mps", "cuda", "cpu"))
     parser.add_argument("--de-voice", default="de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx")
     parser.add_argument("--en-voice", default="en/en_US/lessac/medium/en_US-lessac-medium.onnx")
+    parser.add_argument("--audio-archive", default="auto", choices=("auto", "on", "off"))
+    parser.add_argument("--archive-dir", type=Path, default=DEFAULT_ARCHIVE_DIR)
+    parser.add_argument("--node-id", default="local")
+    parser.add_argument("--room", default="default")
     return parser.parse_args(argv)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = _parse_args(argv)
+    archive_enabled = resolve_audio_archive_enabled(args.audio_archive)
     emit_lock = threading.Lock()
     cmd_queue: "queue.Queue[Optional[dict[str, Any]]]" = queue.Queue()
     stop_event = threading.Event()
@@ -177,18 +187,57 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"[tts-worker] Synthesizing turn={turn_id} voice={effective_voice} chars={len(text)}\n"
                 )
                 sys.stderr.flush()
-                info = service.speak(
-                    text=text,
-                    voice_spec=effective_voice,
-                    stop_event=stop_event,
-                    on_audio_chunk=lambda chunk, sr, tid=turn_id: _emit(
+                synthesized_capture: dict[str, Any] = {}
+
+                def _capture_synthesized(audio: np.ndarray, sample_rate: int, resolved_id: str) -> None:
+                    synthesized_capture["audio"] = audio
+                    synthesized_capture["sample_rate"] = sample_rate
+                    synthesized_capture["voice"] = resolved_id
+
+                speak_kwargs: dict[str, Any] = {
+                    "text": text,
+                    "voice_spec": effective_voice,
+                    "stop_event": stop_event,
+                    "on_audio_chunk": lambda chunk, sr, tid=turn_id: _emit(
                         _compute_corona_telemetry(chunk, sr, tid),
                         emit_lock,
                     ),
-                )
+                }
+                if archive_enabled:
+                    speak_kwargs["on_audio_synthesized"] = _capture_synthesized
+
+                info = service.speak(**speak_kwargs)
                 duration_sec = float(info.get("duration_sec", 0.0))
                 completed = bool(info.get("completed", True))
                 resolved_voice = str(info.get("voice", effective_voice))
+
+                audio_archive_path: Optional[str] = None
+                meta_archive_path: Optional[str] = None
+                captured_audio = synthesized_capture.get("audio")
+                if archive_enabled and isinstance(captured_audio, np.ndarray) and captured_audio.size > 0:
+                    try:
+                        archived = archive_tts_audio(
+                            captured_audio,
+                            archive_dir=args.archive_dir,
+                            voice_id=resolved_voice,
+                            text=text,
+                            language=language,
+                            sample_rate=int(synthesized_capture.get("sample_rate", 24_000)),
+                            node_id=args.node_id,
+                            room=args.room,
+                            source="tts_worker",
+                            extra={
+                                "turn_id": turn_id,
+                                "completed": completed,
+                                "synthesized_duration_sec": round(duration_sec, 4),
+                            },
+                        )
+                        audio_archive_path = str(archived.wav_path)
+                        meta_archive_path = str(archived.metadata_path)
+                    except Exception as archive_exc:
+                        sys.stderr.write(f"[tts-worker] Warning: failed to archive TTS audio: {archive_exc}\n")
+                        sys.stderr.flush()
+
                 sys.stderr.write(
                     f"[tts-worker] Finished turn={turn_id} voice={resolved_voice} duration={duration_sec:.2f}s completed={completed}\n"
                 )
@@ -204,16 +253,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                     },
                     emit_lock,
                 )
-                _emit(
-                    {
-                        "type": "done",
-                        "turn_id": turn_id,
-                        "voice": resolved_voice,
-                        "duration_sec": duration_sec,
-                        "completed": completed,
-                    },
-                    emit_lock,
-                )
+                done_payload: dict[str, Any] = {
+                    "type": "done",
+                    "turn_id": turn_id,
+                    "voice": resolved_voice,
+                    "duration_sec": duration_sec,
+                    "completed": completed,
+                }
+                if audio_archive_path is not None:
+                    done_payload["audio_archive_path"] = audio_archive_path
+                if meta_archive_path is not None:
+                    done_payload["meta_archive_path"] = meta_archive_path
+                _emit(done_payload, emit_lock)
             except Exception as exc:
                 _emit(
                     {

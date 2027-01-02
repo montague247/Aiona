@@ -4,4 +4,9 @@ namespace Aiona.Workers.Runtime;
 public sealed record TtsWorkerOptions(
     string RepoRoot,
     string PythonExecutablePath,
-    string DefaultVoice = "chatterbox-v3:de");
+    string DefaultVoice = "chatterbox-v3:de",
+    bool ArchiveAudio = false,
+    string ArchiveDirectory = "data/audio_archive",
+    string EnvironmentName = "Production",
+    string NodeId = "local",
+    string Room = "default");
