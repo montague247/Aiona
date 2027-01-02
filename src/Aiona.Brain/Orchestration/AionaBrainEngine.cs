@@ -1,10 +1,13 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Aiona.Brain.Abstractions;
 using Aiona.Core.Config;
 using Aiona.Core.Domain;
+using Aiona.Core.Platform;
 using Aiona.Llm.Abstractions;
 using Aiona.Llm.Pipeline;
 using Aiona.Memory.Abstractions;
@@ -34,6 +37,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
     private BrainMode _mode;
     private ActivityPhase _phase;
+    private string _activeOllamaModel;
     private SpeakerIdentity _currentSpeaker = SpeakerIdentity.AnonymousGuest();
     private CoronaTelemetry _corona = new(0.0, -120.0, new float[24], false);
     private DateTimeOffset _lastActivityUtc = DateTimeOffset.UtcNow;
@@ -62,6 +66,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         _consolidator = consolidator;
         _tools = tools;
         _tts = tts;
+        _activeOllamaModel = options.PrimaryOllamaModel;
         _mode = options.StartInStandby ? BrainMode.Standby : BrainMode.ActiveListening;
         _phase = _mode == BrainMode.Standby ? ActivityPhase.Idle : ActivityPhase.Listening;
     }
@@ -84,7 +89,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 InactivityTimeoutSeconds: _options.InactivityTimeoutSeconds,
                 InactivityRemainingSeconds: remaining,
                 WakewordModel: _options.WakewordModel,
-                ActiveOllamaModel: _options.PrimaryOllamaModel,
+                ActiveOllamaModel: _activeOllamaModel,
                 ActiveTtsVoice: _options.TtsVoice,
                 CurrentSpeaker: _currentSpeaker,
                 Corona: _corona,
@@ -293,18 +298,27 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
             var recall = await _retriever.RecallAsync(new MemoryRecallQuery(turn.Utterance, turn.Speaker, turn.Language), ct);
             var route = _router.ResolveRoute("chat", includesPrivateMemory: recall.Episodes.Count > 0 || recall.Facts.Count > 0, allowCloudFallback: _options.AllowCloudFallback);
+            var selectedModel = await ResolveAvailableModelAsync(route.Model.Id, ct);
+            lock (_gate) _activeOllamaModel = selectedModel;
 
             var session = _working.GetOrCreateSession(turn.SessionId);
             var relevantTools = _tools.SelectRelevant(turn.Utterance, _options.MaxToolsPerTurn);
-            var sysPrompt = BuildSystemPrompt(turn, recall, relevantTools);
+            var registeredSpeakers = await LoadRegisteredSpeakerNamesAsync(turn, ct);
+            var sysPrompt = BuildSystemPrompt(turn, recall, relevantTools, selectedModel, registeredSpeakers);
 
             var chatMessages = session.RecentTurns
                 .TakeLast(_options.HistoryTurns)
-                .Select(t => new ChatMessageDto(t.Role, t.Content))
+                .Select(t =>
+                {
+                    var text = t.Role == "user" && !string.IsNullOrWhiteSpace(t.SpeakerName) && !t.SpeakerName.Equals("Guest", StringComparison.OrdinalIgnoreCase)
+                        ? $"[Speaker: {t.SpeakerName}] {t.Content}"
+                        : t.Content;
+                    return new ChatMessageDto(t.Role, text);
+                })
                 .ToList();
 
             var req = new LlmCompletionRequest(
-                ModelId: route.Model.Id,
+                ModelId: selectedModel,
                 SystemPrompt: sysPrompt,
                 Messages: chatMessages,
                 StripThinking: true,
@@ -337,14 +351,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 var speakableSentence = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(sentence, stripThinking: true).Speakable;
                 if (string.IsNullOrWhiteSpace(speakableSentence)) continue;
 
-                await _tts.SpeakAsync(
-                    new TtsSpeakRequest(turn.TurnId, speakableSentence, _options.TtsVoice, turn.Language),
-                    telemetry =>
-                    {
-                        lock (_gate) _corona = telemetry;
-                        PublishState();
-                    },
-                    ct);
+                await SpeakSafelyAsync(turn.TurnId, speakableSentence, turn.Language, ct);
             }
 
             var finalContent = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(fullText.ToString(), stripThinking: true).Speakable;
@@ -352,15 +359,25 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
             sw.Stop();
             _log.Information("Completed turn {TurnId} in {ElapsedMs}ms (lang={Language}, model={Model})",
-                turn.TurnId, sw.ElapsedMilliseconds, turn.Language, route.Model.Id);
+                turn.TurnId, sw.ElapsedMilliseconds, turn.Language, selectedModel);
 
-            return new TurnResponse(turn.TurnId, finalContent, turn.Language, route.Model.Id, executedTools, sw.ElapsedMilliseconds);
+            return new TurnResponse(turn.TurnId, finalContent, turn.Language, selectedModel, executedTools, sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
             sw.Stop();
             _log.Information("Turn {TurnId} cancelled (barge-in or caller abort)", turn.TurnId);
-            return new TurnResponse(turn.TurnId, string.Empty, turn.Language, _options.PrimaryOllamaModel, [], sw.ElapsedMilliseconds, Cancelled: true);
+            return new TurnResponse(turn.TurnId, string.Empty, turn.Language, _activeOllamaModel, [], sw.ElapsedMilliseconds, Cancelled: true);
+        }
+        catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
+        {
+            sw.Stop();
+            _log.Warning(ex, "Ollama request failed during turn {TurnId}; speaking offline notice", turn.TurnId);
+            var fallbackReply = string.Equals(turn.Language, "de", StringComparison.OrdinalIgnoreCase)
+                ? "Ollama ist momentan nicht erreichbar. Bitte prüfe, ob ein lokales Sprachmodell läuft."
+                : "Ollama is currently unavailable. Please make sure a local chat model is running.";
+            await SpeakSafelyAsync(turn.TurnId, fallbackReply, turn.Language, ct);
+            return new TurnResponse(turn.TurnId, fallbackReply, turn.Language, _activeOllamaModel, [], sw.ElapsedMilliseconds);
         }
         finally
         {
@@ -428,14 +445,183 @@ public sealed partial class AionaBrainEngine : IAionaBrain
         return deScore > enScore ? "de" : "en";
     }
 
-    private string BuildSystemPrompt(TurnContext turn, MemoryRecallResult recall, IReadOnlyList<ToolDescriptor> tools)
+    private async Task<string> ResolveAvailableModelAsync(string routedModelId, CancellationToken cancellationToken)
     {
-        var langName = turn.Language == "en" ? "English" : "German";
+        var installed = await _chatClient.ListAvailableModelsAsync(cancellationToken).ConfigureAwait(false);
+        if (installed.Count == 0)
+        {
+            return routedModelId;
+        }
+
+        var preferredCandidates = new[]
+        {
+            _options.PrimaryOllamaModel,
+            routedModelId,
+        };
+
+        foreach (var candidate in preferredCandidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            var matched = MatchInstalledModel(installed, candidate.Trim());
+            if (matched is not null)
+            {
+                return matched;
+            }
+        }
+
+        var firstChatModel = installed.FirstOrDefault(static m => !IsLikelyEmbeddingModel(m)) ?? installed[0];
+        _log.Information(
+            "Configured Ollama model '{Configured}' is not installed locally; falling back to available model '{Available}'.",
+            routedModelId,
+            firstChatModel);
+        return firstChatModel;
+    }
+
+    private static string? MatchInstalledModel(IReadOnlyList<string> installed, string candidate)
+    {
+        var exact = installed.FirstOrDefault(m => string.Equals(m, candidate, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        var candidateBase = candidate.Split(':', 2)[0];
+        return installed.FirstOrDefault(m =>
+            string.Equals(m.Split(':', 2)[0], candidateBase, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsLikelyEmbeddingModel(string modelName)
+    {
+        var lower = modelName.ToLowerInvariant();
+        return lower.Contains("embed", StringComparison.Ordinal)
+               || lower.StartsWith("bge-", StringComparison.Ordinal)
+               || lower.Contains("minilm", StringComparison.Ordinal);
+    }
+
+    private async Task<IReadOnlyList<string>> LoadRegisteredSpeakerNamesAsync(
+        TurnContext turn,
+        CancellationToken cancellationToken)
+    {
+        var hasListTool = _tools.ListAll().Any(static t =>
+            string.Equals(t.Name, "aiona.speaker.list", StringComparison.OrdinalIgnoreCase));
+        if (!hasListTool)
+        {
+            return [];
+        }
+
+        try
+        {
+            var toolCtx = new ToolExecutionContext(turn.TurnId, turn.SessionId, turn.Room, turn.Speaker);
+            var res = await _tools.ExecuteAsync("aiona.speaker.list", "{}", toolCtx, cancellationToken).ConfigureAwait(false);
+            if (!res.Succeeded || string.IsNullOrWhiteSpace(res.SummaryJson))
+            {
+                return [];
+            }
+
+            using var doc = JsonDocument.Parse(res.SummaryJson);
+            if (!doc.RootElement.TryGetProperty("speakers", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var names = new List<string>();
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object
+                    && item.TryGetProperty("name", out var nameEl)
+                    && nameEl.ValueKind == JsonValueKind.String)
+                {
+                    var name = nameEl.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        names.Add(name);
+                    }
+                }
+            }
+
+            return names;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.Debug(ex, "Unable to read registered speakers for turn context");
+            return [];
+        }
+    }
+
+    private async Task SpeakSafelyAsync(
+        string turnId,
+        string text,
+        string language,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _tts.SpeakAsync(
+                new TtsSpeakRequest(turnId, text, _options.TtsVoice, language),
+                telemetry =>
+                {
+                    lock (_gate) _corona = telemetry;
+                    PublishState();
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "TTS playback failed for turn {TurnId}", turnId);
+        }
+    }
+
+    private string BuildSystemPrompt(
+        TurnContext turn,
+        MemoryRecallResult recall,
+        IReadOnlyList<ToolDescriptor> tools,
+        string selectedModel,
+        IReadOnlyList<string> registeredSpeakers)
+    {
+        var langName = turn.Language.ToLowerInvariant() switch
+        {
+            "de" => "German",
+            "fr" => "French",
+            "es" => "Spanish",
+            _ => "English",
+        };
+
+        var now = DateTimeOffset.Now;
+        var platform = PlatformEnvironmentInfo.Detect();
+        var speakerDesc = turn.Speaker.TrustLevel == SpeakerTrustLevel.Guest || turn.Speaker.SpeakerId == "guest"
+            ? "Anonymous / unregistered speaker (Guest)"
+            : $"{turn.Speaker.DisplayName} (id={turn.Speaker.SpeakerId}, trust={turn.Speaker.TrustLevel}, confidence={turn.Speaker.Confidence:F2})";
+
         var parts = new List<string>
         {
-            $"You are Aiona. Respond strictly in {langName} ({turn.Language}) in concise, natural spoken sentences.",
-            $"Active speaker: {turn.Speaker.DisplayName} (trust={turn.Speaker.TrustLevel})."
+            "Your name is Aiona — the omnipresent intelligence that permeates and connects everything.",
         };
+
+        if (!string.IsNullOrWhiteSpace(_options.SystemPrompt))
+        {
+            parts.Add(_options.SystemPrompt.Trim());
+        }
+
+        parts.Add(string.Empty);
+        parts.Add(
+            $"LANGUAGE REQUIREMENT: The user's input language is {langName} ({turn.Language}). You MUST reply strictly and exclusively in {langName} in concise, natural spoken sentences suitable for text-to-speech.");
+
+        parts.Add(string.Empty);
+        parts.Add("Runtime context (use only when relevant; do not invent facts beyond this):");
+        parts.Add($"- Local date & time: {now.ToString("dddd, yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture)}");
+        parts.Add($"- Channel & location: {(turn.IsVoiceTurn ? "voice microphone" : "text input")} (node={turn.NodeId}, room={turn.Room})");
+        parts.Add($"- Active speaker: {speakerDesc}");
+        parts.Add($"- Registered speakers: {(registeredSpeakers.Count > 0 ? string.Join(", ", registeredSpeakers) : "none yet")}");
+        parts.Add($"- Active pipeline: wakeword={_options.WakewordModel}, stt={_options.SttModel}, llm={selectedModel}, tts={_options.TtsVoice}");
+        parts.Add($"- Host environment: {platform.Platform} ({platform.Architecture}, OS={platform.OsDescription})");
 
         if (recall.Facts.Count > 0)
         {
@@ -447,6 +633,11 @@ public sealed partial class AionaBrainEngine : IAionaBrain
             parts.Add("Recent relevant episodes: " + string.Join(" | ", recall.Episodes.Select(e => e.Summary)));
         }
 
+        if (recall.Skills.Count > 0)
+        {
+            parts.Add("Known procedural skills: " + string.Join("; ", recall.Skills.Select(s => $"{s.TriggerPhrase}: {s.Description}")));
+        }
+
         if (recall.DueIntentions.Count > 0)
         {
             parts.Add("Due reminders to mention if appropriate: " + string.Join("; ", recall.DueIntentions.Select(i => i.Message)));
@@ -454,7 +645,7 @@ public sealed partial class AionaBrainEngine : IAionaBrain
 
         if (tools.Count > 0)
         {
-            parts.Add("Available tools: " + string.Join(", ", tools.Select(t => t.Name)));
+            parts.Add("Available tools: " + string.Join("; ", tools.Select(t => $"{t.Name} ({t.Description})")));
         }
 
         return string.Join("\n", parts);

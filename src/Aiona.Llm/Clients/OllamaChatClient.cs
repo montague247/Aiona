@@ -24,12 +24,52 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
 
     public async Task<bool> IsReachableAsync(CancellationToken cancellationToken = default)
     {
+        var models = await ListAvailableModelsAsync(cancellationToken).ConfigureAwait(false);
+        return models.Count > 0 || await ProbeTagsEndpointAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<string>> ListAvailableModelsAsync(CancellationToken cancellationToken = default)
+    {
         try
         {
-            using var resp = await _http.GetAsync($"{_baseUrl}/api/tags", cancellationToken);
+            using var resp = await _http.GetAsync($"{_baseUrl}/api/tags", cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return [];
+            }
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var payload = await JsonSerializer.DeserializeAsync(
+                stream,
+                OllamaJsonContext.Default.OllamaTagsResponsePayload,
+                cancellationToken).ConfigureAwait(false);
+            if (payload?.Models is null || payload.Models.Count == 0)
+            {
+                return [];
+            }
+
+            return payload.Models
+                .Select(static m => m.Name?.Trim())
+                .Where(static n => !string.IsNullOrWhiteSpace(n))
+                .Cast<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.Debug(ex, "Unable to list installed Ollama models from {BaseUrl}", _baseUrl);
+            return [];
+        }
+    }
+
+    private async Task<bool> ProbeTagsEndpointAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync($"{_baseUrl}/api/tags", cancellationToken).ConfigureAwait(false);
             return resp.IsSuccessStatusCode;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }

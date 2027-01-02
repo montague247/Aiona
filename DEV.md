@@ -366,8 +366,8 @@ dotnet publish src/Aiona.Console -c Release -o artifacts/console
 
 **Configuration & Runtime Paths (relative to working directory):**
 - **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
-- **Brain Options**: `config/aiona.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
-- **Note**: `Aiona.Host` runs live wakeword activation in `WakewordActivationHostedService` via [services/wakeword/worker.py](services/wakeword/worker.py) (`python -m wakeword --worker`) whenever `WakewordEnabled` is `true` and `.venv` is present (falling back to `InMemoryWakewordWorker` otherwise). It uses `OllamaChatClient` for `/api/chat`, `InMemoryTtsWorker` for TTS calls, and `CrossPlatformWorkerSupervisor` for remaining worker descriptors while full Python speaker/STT/TTS IPC streaming (see [docs/PROTOCOLS.md](docs/PROTOCOLS.md)) is being wired up.
+- **Brain Options**: `config/aiona.json` if present, otherwise `config/ui.json`, otherwise `BrainOptions` defaults (`InactivityTimeoutSeconds = 60`, `StartInStandby = true`, `OllamaBaseUrl = "http://127.0.0.1:11434"`, `PrimaryOllamaModel = "gpt-oss:20b"`, `TtsEnabled = true`, `TtsVoice = "chatterbox-v3:de"`, `SqliteMemoryPath = "data/aiona_memory.db"`). Run from the repository root so `config/` and `data/` resolve cleanly.
+- **Voice Pipeline (`STT -> Ollama -> TTS`)**: `Aiona.Host` runs live wakeword activation and continuous post-wakeword VAD+STT in `WakewordActivationHostedService` via [services/wakeword/worker.py](services/wakeword/worker.py) (`python -m wakeword --worker`). Completed STT transcripts are routed through [SpeakerRegistrationVoiceTranscriptHandler](src/Aiona.Host/Hosting/SpeakerRegistrationVoiceTranscriptHandler.cs) (`aiona.speaker.register` / `aiona.speaker.list`, or normal turns to `AionaBrainEngine.SubmitVoiceTranscriptAsync`). `AionaBrainEngine` resolves an available installed model from Ollama `/api/tags`, attaches identity, local date/time, host platform, active/registered speaker context, and 6-tier memory recall, streams the reply, and speaks sentence-by-sentence via [PythonTtsWorker](src/Aiona.Workers/Runtime/PythonTtsWorker.cs) (`python -m tts --worker`, falling back to `InMemoryTtsWorker` if disabled or Python is absent).
 
 Run via `dotnet run` or publish as NativeAOT:
 
@@ -469,9 +469,12 @@ curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
 
 When `audioFiles` or `captureLive: true` completes, `Aiona.Host` runs [services/speaker/register.py](services/speaker/register.py) (`--speaker-id`, `--language`, `--json`), writes the unique `speaker_id` and language into `models/speaker/profiles.json` (saving WAVs under `models/speaker/recordings/<speaker_id>/`), and automatically signals the running `PythonWakewordWorker` (`reload_speakers`) so wake-word speaker identification recognizes the newly registered speaker without restarting `Aiona.Host` (you can also call `POST /api/speaker/reload` manually after external CLI registrations).
 
-### Voice Speaker Registration & Listing (`SpeakerRegistrationVoiceTranscriptHandler`)
+### Voice Speaker Registration, Listing & Conversational AI (`SpeakerRegistrationVoiceTranscriptHandler`)
 
-`Aiona.Host` wires [SpeakerRegistrationVoiceTranscriptHandler](src/Aiona.Host/Hosting/SpeakerRegistrationVoiceTranscriptHandler.cs) as `IVoiceTranscriptHandler` (extending `LoggingVoiceTranscriptHandler`). Every STT transcript from live post-wakeword listening — or simulated via `POST /api/stt/transcript` / `POST /api/stt/transcribe?submit=true` — is logged and checked deterministically against English (`en`) and German (`de`) triggers in [SpeakerRegistrationIntentParser](src/Aiona.Tools/Builtins/SpeakerRegistrationIntentParser.cs) before full LLM tool-calling is attached.
+`Aiona.Host` wires [SpeakerRegistrationVoiceTranscriptHandler](src/Aiona.Host/Hosting/SpeakerRegistrationVoiceTranscriptHandler.cs) as `IVoiceTranscriptHandler` (extending `LoggingVoiceTranscriptHandler`). Every STT transcript from live post-wakeword listening — or simulated via `POST /api/stt/transcript` / `POST /api/stt/transcribe?submit=true` — is logged and checked cleanly:
+
+- Matching speaker registration (`aiona.speaker.register`) or listing (`aiona.speaker.list`) triggers execute the corresponding tool and speak its localized `spokenHint` via `ITtsWorker`.
+- Any other spoken utterance is forwarded to `IAionaBrain.SubmitVoiceTranscriptAsync`, which recalls 6-tier memory, injects identity/time/speaker/registered-user/platform context, resolves an available installed Ollama model via `/api/tags`, streams the reply, and plays each sentence through `ITtsWorker` ([PythonTtsWorker](src/Aiona.Workers/Runtime/PythonTtsWorker.cs) -> [services/tts/worker.py](services/tts/worker.py)). Note: ensure Brain is active first (via wakeword, `POST /api/wakeword`, or `POST /api/mode {"mode":"ActiveListening"}`) before sending conversational `/api/stt/transcript` requests.
 
 1. **Register a new user in one turn (inline name, `en` or `de`)**:
    - **English**: Say `"Register my voice as Anna"` or `"Please register a speaker named Anna"` -> invokes `aiona.speaker.register` with `{"name":"Anna","language":"en"}`.
@@ -514,6 +517,12 @@ curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
 # Direct HTTP listing via aiona.speaker.list
 curl -s "http://127.0.0.1:8765/api/speaker/list?language=en"
 curl -s "http://127.0.0.1:8765/api/speaker/list?language=de"
+
+# End-to-end STT -> Available Ollama AI (with context) -> TTS test
+curl -s -X POST http://127.0.0.1:8765/api/wakeword -H "Content-Type: application/json" -d '{"phrase":"aiona","score":0.95}'
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Hallo Aiona, welche Sprecher kennst du und wie spät ist es?","language":"de"}'
 ```
 
 ### Using OpenAI (STT)

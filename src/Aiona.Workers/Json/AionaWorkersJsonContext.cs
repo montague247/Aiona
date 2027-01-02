@@ -9,6 +9,8 @@ namespace Aiona.Workers.Json;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(WakewordWorkerWireMessage))]
 [JsonSerializable(typeof(WakewordWorkerCommand))]
+[JsonSerializable(typeof(TtsWorkerWireMessage))]
+[JsonSerializable(typeof(TtsWorkerCommand))]
 [JsonSerializable(typeof(AudioArchiveRecord))]
 [JsonSerializable(typeof(AudioArchiveStatus))]
 [JsonSerializable(typeof(PythonSpeakerRegistrationJsonResult))]

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Aiona.Brain.Abstractions;
+using Aiona.Core.Config;
 using Aiona.Core.Domain;
 using Aiona.Tools.Abstractions;
 using Aiona.Tools.Builtins;
@@ -9,14 +10,16 @@ using Serilog;
 namespace Aiona.Host;
 
 /// <summary>
-/// Extends <see cref="LoggingVoiceTranscriptHandler"/> with rule-based EN/DE text matching
-/// that invokes <c>aiona.speaker.register</c> and <c>aiona.speaker.list</c> just as a future AI tool caller will.
+/// Extends <see cref="LoggingVoiceTranscriptHandler"/> with rule-based EN/DE speaker registration
+/// and listing tool dispatch, forwarding general STT transcripts to <see cref="IAionaBrain"/> (Ollama -> TTS).
 /// </summary>
 public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTranscriptHandler
 {
     private static readonly TimeSpan PendingTimeout = TimeSpan.FromMinutes(2);
 
     private readonly IToolRegistry _tools;
+    private readonly ITtsWorker? _tts;
+    private readonly BrainOptions _options;
     private readonly Serilog.ILogger _log = Log.ForContext<SpeakerRegistrationVoiceTranscriptHandler>();
     private readonly object _stateGate = new();
 
@@ -26,10 +29,14 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
 
     public SpeakerRegistrationVoiceTranscriptHandler(
         IAionaBrain brain,
-        IToolRegistry tools)
+        IToolRegistry tools,
+        ITtsWorker? tts = null,
+        BrainOptions? options = null)
         : base(brain)
     {
         _tools = tools;
+        _tts = tts;
+        _options = options ?? new BrainOptions();
     }
 
     public override async Task<TurnResponse?> HandleTranscriptAsync(
@@ -40,6 +47,9 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
 
         var snapshot = Brain.GetSnapshot();
         var activeSpeaker = transcript.Speaker ?? snapshot.CurrentSpeaker;
+        var resolvedLang = string.IsNullOrWhiteSpace(transcript.DetectedLanguage)
+            ? "en"
+            : transcript.DetectedLanguage.Trim().ToLowerInvariant();
 
         var listIntent = SpeakerRegistrationIntentParser.TryMatchListIntent(
             transcript.Text,
@@ -62,33 +72,73 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
                 listResult.ToolName,
                 listResult.Succeeded,
                 listResult.SpokenHint);
-            return null;
+            await SpeakToolHintAsync(listCtx.TurnId, listResult.SpokenHint, listIntent.Language, cancellationToken);
+            return new TurnResponse(listCtx.TurnId, listResult.SpokenHint, listIntent.Language, snapshot.ActiveOllamaModel, [listResult.ToolName], 0);
         }
 
         var (argsRequest, hasPending) = ResolveRegistrationArguments(transcript);
-        if (argsRequest is null)
+        if (argsRequest is not null)
         {
-            return null;
+            var argsJson = JsonSerializer.Serialize(argsRequest, AionaHostJsonContext.Default.SpeakerRegisterHttpRequest);
+            var ctx = new ToolExecutionContext(
+                TurnId: $"stt_{Guid.NewGuid().ToString("N")[..8]}",
+                SessionId: hasPending ? "voice_register_followup" : "voice_register",
+                Room: transcript.Room,
+                Speaker: activeSpeaker);
+
+            _log.Information("[AI Tool Dispatch] Executing aiona.speaker.register args={ArgsJson}", argsJson);
+            var result = await _tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, cancellationToken);
+            UpdatePendingState(result);
+
+            _log.Information(
+                "[AI Tool Result] tool={Tool} succeeded={Succeeded} hint=\"{SpokenHint}\"",
+                result.ToolName,
+                result.Succeeded,
+                result.SpokenHint);
+            var replyLang = argsRequest.Language ?? resolvedLang;
+            await SpeakToolHintAsync(ctx.TurnId, result.SpokenHint, replyLang, cancellationToken);
+            return new TurnResponse(ctx.TurnId, result.SpokenHint, replyLang, snapshot.ActiveOllamaModel, [result.ToolName], 0);
         }
 
-        var argsJson = JsonSerializer.Serialize(argsRequest, AionaHostJsonContext.Default.SpeakerRegisterHttpRequest);
-        var ctx = new ToolExecutionContext(
-            TurnId: $"stt_{Guid.NewGuid().ToString("N")[..8]}",
-            SessionId: hasPending ? "voice_register_followup" : "voice_register",
-            Room: transcript.Room,
-            Speaker: activeSpeaker);
-
-        _log.Information("[AI Tool Dispatch] Executing aiona.speaker.register args={ArgsJson}", argsJson);
-        var result = await _tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, cancellationToken);
-        UpdatePendingState(result);
-
         _log.Information(
-            "[AI Tool Result] tool={Tool} succeeded={Succeeded} hint=\"{SpokenHint}\"",
-            result.ToolName,
-            result.Succeeded,
-            result.SpokenHint);
+            "Dispatching STT transcript from {Speaker} ({Lang}) to AionaBrain (Ollama -> TTS)",
+            activeSpeaker.DisplayName,
+            resolvedLang);
 
-        return null;
+        return await Brain.SubmitVoiceTranscriptAsync(
+            transcript: transcript.Text,
+            detectedLanguage: resolvedLang,
+            speaker: activeSpeaker,
+            nodeId: transcript.NodeId,
+            room: transcript.Room,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task SpeakToolHintAsync(
+        string turnId,
+        string? spokenHint,
+        string language,
+        CancellationToken cancellationToken)
+    {
+        if (_tts is null || string.IsNullOrWhiteSpace(spokenHint))
+        {
+            return;
+        }
+
+        try
+        {
+            await _tts.SpeakAsync(
+                new TtsSpeakRequest(turnId, spokenHint, _options.TtsVoice, language),
+                cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Failed to speak tool response via TTS");
+        }
     }
 
     private (SpeakerRegisterHttpRequest? Request, bool WasPending) ResolveRegistrationArguments(SttTranscriptEvent transcript)

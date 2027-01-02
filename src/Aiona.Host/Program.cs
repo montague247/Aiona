@@ -115,7 +115,28 @@ public static class Program
             });
 
             builder.Services.AddSingleton<IWorkerSupervisor>(_ => new CrossPlatformWorkerSupervisor());
-            builder.Services.AddSingleton<ITtsWorker, InMemoryTtsWorker>();
+            builder.Services.AddSingleton<ITtsWorker>(sp =>
+            {
+                var platform = PlatformEnvironmentInfo.Detect();
+                var pythonPath = Path.Combine(repoRoot, platform.DefaultWorkerPythonRelativePath);
+                var ttsServiceDir = Path.Combine(repoRoot, "services", "tts");
+
+                if (options.TtsEnabled && File.Exists(pythonPath) && Directory.Exists(ttsServiceDir))
+                {
+                    return new PythonTtsWorker(
+                        new TtsWorkerOptions(
+                            RepoRoot: repoRoot,
+                            PythonExecutablePath: pythonPath,
+                            DefaultVoice: options.TtsVoice),
+                        sp.GetRequiredService<IWorkerSupervisor>());
+                }
+
+                Log.Information(
+                    "Using in-memory TTS worker (enabled={Enabled}, pythonExists={PythonExists}).",
+                    options.TtsEnabled,
+                    File.Exists(pythonPath));
+                return new InMemoryTtsWorker();
+            });
             var effectiveSttModel = options.SttModel;
             if (SttModelHelper.IsCloudSttModel(effectiveSttModel) && !options.AllowCloudFallback)
             {

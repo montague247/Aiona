@@ -72,18 +72,20 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandlerTests
             var tools = new RecordingToolRegistry(innerTools);
 
             var reg = AiRegistryLoader.LoadFromFile(FindAiRegistryPath());
+            var llm = new FakeStreamingLlm();
+            var tts = new RecordingTtsWorker();
             await using var brain = new AionaBrainEngine(
                 new BrainOptions(WakewordEnabled: false),
-                new FakeStreamingLlm(),
+                llm,
                 new RegistryLlmRouter(reg),
                 sensory,
                 working,
                 retriever,
                 consolidator,
                 tools,
-                new InMemoryTtsWorker());
+                tts);
 
-            var handler = new SpeakerRegistrationVoiceTranscriptHandler(brain, tools);
+            var handler = new SpeakerRegistrationVoiceTranscriptHandler(brain, tools, tts);
             var now = DateTimeOffset.UtcNow;
 
             // Multi-turn German registration (step 1 asks for name, step 2 supplies name)
@@ -135,7 +137,20 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandlerTests
                 "office",
                 now.AddSeconds(8)));
 
-            Assert.Equal(5, tools.Invocations.Count);
+            // Normal STT utterance after wakeword routes to AionaBrainEngine -> LLM -> TTS
+            var dirk = new SpeakerIdentity("spk_dirk_01", "Dirk", 0.91, 0.25, SpeakerTrustLevel.Verified, now.AddSeconds(9));
+            await brain.HandleWakewordAsync("aiona", "aiona", 0.96, speaker: dirk);
+            var turn = await handler.HandleTranscriptAsync(new SttTranscriptEvent(
+                "How is the weather today?",
+                "en",
+                1400,
+                35,
+                "local",
+                "office",
+                now.AddSeconds(10),
+                Speaker: dirk));
+
+            Assert.Equal(6, tools.Invocations.Count);
             Assert.Equal("aiona.speaker.register", tools.Invocations[0].ToolName);
             Assert.Contains("Wie heißt du?", tools.Invocations[0].Result.SpokenHint, StringComparison.Ordinal);
 
@@ -150,6 +165,14 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandlerTests
 
             Assert.Equal("aiona.speaker.register", tools.Invocations[4].ToolName);
             Assert.Contains("Anna", tools.Invocations[4].Result.SpokenHint, StringComparison.Ordinal);
+
+            Assert.Equal("aiona.speaker.list", tools.Invocations[5].ToolName);
+
+            Assert.NotNull(turn);
+            Assert.Equal("It will be sunny.", turn!.ReplyText);
+            Assert.Equal(1, llm.CallCount);
+            Assert.True(tts.SpokenRequests.Count >= 6);
+            Assert.Contains("It will be sunny.", tts.SpokenRequests[^1].Text, StringComparison.Ordinal);
         }
         finally
         {

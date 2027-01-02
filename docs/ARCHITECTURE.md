@@ -3,7 +3,7 @@
 > **"Aiona — The omnipresent intelligence that permeates and connects everything."**
 
 > [!NOTE]
-> **Implementation Snapshot (2027-01-02)**: **Overall `.NET 10` Target Architecture: ~75% Implemented** (`49/49` passing xUnit tests in `tests/Aiona.Tests`, full NativeAOT compilation verified for `Aiona.Console` and `Aiona.Host`). Core Brain FSM, 6-tier SQLite memory, Ollama streaming, Speaker/Tool policy gates, headless Wakeword + Wakeword Speaker ID + Continuous VAD/STT worker, multilingual speaker registration & listing tools/workflow, OpenAI & Google Gemini (`Google.GenAI` SDK) STT handlers, DEV Audio Archive, embedded `BANNER` resource, and canonical dark/light SVG branding are live; live Brain-driven TTS worker IPC, external MCP client transport, `.NET Aspire` AppHost, and UI client migration remain in progress.
+> **Implementation Snapshot (2027-01-02)**: **Overall `.NET 10` Target Architecture: ~80% Implemented** (`51/51` passing xUnit tests in `tests/Aiona.Tests`, full NativeAOT compilation verified for `Aiona.Console` and `Aiona.Host`). Core Brain FSM, 6-tier SQLite memory, Ollama streaming + `/api/tags` available model resolution, Speaker/Tool policy gates, headless Wakeword + Wakeword Speaker ID + Continuous VAD/STT worker, multilingual speaker registration & listing tools/workflow, OpenAI & Google Gemini (`Google.GenAI` SDK) STT handlers, end-to-end STT -> Ollama -> Python TTS (`PythonTtsWorker`), DEV Audio Archive, embedded `BANNER` resource, and canonical dark/light SVG branding are live; external MCP client transport, `.NET Aspire` AppHost, and UI client migration remain in progress.
 
 This document tracks both the **target architecture** and **current implementation status** as Aiona evolves from the Python prototyping UI ([services/ui](../services/ui/engine.py)) into the **C# .NET 10 NativeAOT central coordinator ("Brain")** connected to local and cloud audio/ML workers, cognitive memory, an extensible tool/MCP ecosystem, and multi-surface UIs.
 
@@ -34,8 +34,8 @@ xychart-beta
 | **[Aiona.Host](../src/Aiona.Host/Aiona.Host.csproj)** | Implemented (Core) | `████████░░` **80%** | NativeAOT ASP.NET Core minimal API, embedded `BANNER`, `WakewordActivationHostedService`, `BrainInactivityMonitorWorker` (w/ 10s countdown logging), `SpeakerRegistrationVoiceTranscriptHandler`, `WorkerSupervisorHostedService`, endpoints (`/healthz`, `/api/state`, `/api/mode`, `/api/chat`, `/api/wakeword`, `/api/stt/transcribe`, `/api/stt/transcript`, `/api/speaker/register`, `/api/speaker/list`, `/api/speaker/reload`, `/api/audio-archive*`, `/api/barge-in`, `/api/tools`, `/api/workers`, `/api/registry`, `/api/memory/recall`, `/api/events` SSE), `config/aiona.json` override | SignalR hub, OpenTelemetry OTLP export, migrating Web & PySide6 UIs to target `Aiona.Host` |
 | **[Aiona.Brain](../src/Aiona.Brain/Aiona.Brain.csproj)** | Partial | `███████░░░` **75%** | `AionaBrainEngine` FSM (`Standby`, `ActiveListening`, `Thinking`, `Speaking`, `Registering`), wakeword stripping, speaker attribution, DE/EN detection, `StateStream` events, barge-in `CancellationToken` abort, inactivity standby timer, `SubmitVoiceTranscriptAsync` | In-turn LLM tool-call execution loop (`ChatToolCall` -> `IToolRegistry` -> follow-up stream), Tier-2 spoken confirmation prompt state, audio-onset barge-in |
 | **[Aiona.Tools](../src/Aiona.Tools/Aiona.Tools.csproj)** | Partial | `███████░░░` **75%** | `AionaToolRegistry` (2-stage relevance filter), `SpeakerToolPolicyEvaluator` (Tier 0–3 trust enforcement & bound confirmation nonces), 5 built-ins (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, multilingual `aiona.speaker.register`, `aiona.speaker.list`), `SpeakerRegistrationIntentParser`, MCP schema records | Live `ModelContextProtocol` client host (`stdio`/`SSE`/HTTP), self-config & async `BackgroundTaskTool` built-ins |
-| **[Aiona.Llm](../src/Aiona.Llm/Aiona.Llm.csproj)** | Partial | `███████░░░` **70%** | `RegistryLlmRouter` (local-only & privacy enforcement), `OllamaChatClient` HTTP NDJSON streaming + `<think>`/Markdown cleanup (`OllamaJsonContext`), `SentenceChunker` streaming splitter | Wiring `/api/embed` (`bge-m3`) automatically into Brain memory writes/recalls, pre-turn intent router (`router` profile), PII-redacted cloud chat adapters |
-| **[Aiona.Workers](../src/Aiona.Workers/Aiona.Workers.csproj) + `services/*`** | Partial | `███████░░░` **70%** | Headless `services/wakeword/worker.py` (`PythonWakewordWorker`) w/ wakeword detection, wakeword speaker ID, continuous post-wakeword VAD + STT, live `reload_speakers`, `PythonSpeakerEnrollmentExecutor`, `WakewordAudioArchiveStore` (wakeword matches + utterances, DEV default `true`), `OpenAiSttWorker`, `GeminiSttWorker` (`Google.GenAI` SDK), `PcmWavEncoder`, `CrossPlatformWorkerSupervisor`, `InMemoryWakewordWorker`, `InMemoryTtsWorker`, plus standalone Python `speaker`, `tts`, `stt`, `ui` | Live streaming `TtsWorker` IPC (Piper/Chatterbox V3 + Corona FFT back to Brain), optional UDS/gRPC transport swap |
+| **[Aiona.Llm](../src/Aiona.Llm/Aiona.Llm.csproj)** | Implemented (Core) | `████████░░` **80%** | `RegistryLlmRouter` (local-only & privacy enforcement), `OllamaChatClient` `/api/chat` NDJSON streaming + `/api/tags` installed model discovery + `<think>`/Markdown cleanup (`OllamaJsonContext`), `SentenceChunker` streaming splitter | Wiring `/api/embed` (`bge-m3`) automatically into Brain memory writes/recalls, pre-turn intent router (`router` profile), PII-redacted cloud chat adapters |
+| **[Aiona.Workers](../src/Aiona.Workers/Aiona.Workers.csproj) + `services/*`** | Implemented (Core) | `████████░░` **80%** | Headless `services/wakeword/worker.py` (`PythonWakewordWorker`) w/ wakeword detection, wakeword speaker ID, continuous post-wakeword VAD + STT, live `reload_speakers`, headless `services/tts/worker.py` (`PythonTtsWorker`) w/ Piper & Chatterbox V3 + Corona FFT + barge-in `stop`, `PythonSpeakerEnrollmentExecutor`, `WakewordAudioArchiveStore` (wakeword matches + utterances, DEV default `true`), `OpenAiSttWorker`, `GeminiSttWorker` (`Google.GenAI` SDK), `PcmWavEncoder`, `CrossPlatformWorkerSupervisor`, `InMemory*` fallbacks | Optional UDS/gRPC transport swap for distributed edge nodes |
 | **`Aiona.AppHost`** | Planned | `░░░░░░░░░░` **0%** | Architecture spec only | `.NET Aspire` AppHost project orchestrating Brain, Python workers, Ollama health checks, and telemetry dashboard |
 
 ---
@@ -64,15 +64,15 @@ flowchart TB
     end
 
     subgraph Brain["Aiona Brain Service (.NET 10 NativeAOT)"]
-        Gateway["ASP.NET Core API + SSE (/api/* 80%; SignalR Planned)"]
-        Orch["Turn & Wakeword Orchestrator (AionaBrainEngine 75%)"]
-        Transcript["Voice Transcript Handler (SpeakerReg Handler -> Tools)"]
-        Router["Privacy LLM Router (RegistryLlmRouter 70%)"]
+        Gateway["ASP.NET Core API + SSE (/api/* 85%; SignalR Planned)"]
+        Orch["Turn & Wakeword Orchestrator (AionaBrainEngine 80%)"]
+        Transcript["Voice Transcript Handler (Tools + Brain STT->Ollama->TTS)"]
+        Router["Privacy LLM Router + Ollama Model Discovery (80%)"]
         Policy["Speaker Policy Gate (SpeakerToolPolicyEvaluator 85%)"]
         Memory["Cognitive Memory Engine (6 Tiers 80%)"]
-        Tools["Tool Registry (4 Built-ins 75%; MCP SDK Planned)"]
-        Scheduler["Inactivity Monitor (10s Log) & Wakeword Host (80%)"]
-        Supervisor["Worker Supervisor (Wakeword/VAD/STT/Enroll live; TTS Planned)"]
+        Tools["Tool Registry (5 Built-ins 75%; MCP SDK Planned)"]
+        Scheduler["Inactivity Monitor (10s Log) & Wakeword Host (85%)"]
+        Supervisor["Worker Supervisor (Wakeword/VAD/STT/Enroll/TTS Live)"]
     end
 
     subgraph Workers["Local Audio, Archive & Cloud STT Workers"]
@@ -80,7 +80,7 @@ flowchart TB
         Archive["Audio Archive (Matches + Utterances WAV+Meta 95%)"]
         Spk["Speaker Enrollment (register.py + reload_speakers 85%)"]
         STT["STT Workers (Whisper ONNX, OpenAI REST, Google.GenAI SDK 85%)"]
-        TTS["TTS Worker (Standalone Done; Brain InMemory Stub)"]
+        TTS["TTS Worker (services/tts/worker.py + PythonTtsWorker 85%)"]
     end
 
     subgraph Backends["Local AI, Storage & External Bridges"]
@@ -121,8 +121,8 @@ flowchart TB
     classDef partial fill:#78350f,stroke:#fbbf24,color:#fef3c7
     classDef planned fill:#1e293b,stroke:#94a3b8,color:#e2e8f0
 
-    class CLI,Memory,Policy,Gateway,Wake,Archive,Spk,STT,Ollama,Scheduler,Transcript implemented
-    class WebUI,DesktopUI,Orch,Router,Tools,Supervisor,TTS,Store,CloudAPI partial
+    class CLI,Memory,Policy,Gateway,Wake,Archive,Spk,STT,TTS,Ollama,Router,Scheduler,Transcript,Orch,Supervisor implemented
+    class WebUI,DesktopUI,Tools,Store,CloudAPI partial
     class Satellite,MCP planned
 ```
 
@@ -145,7 +145,7 @@ Aiona/
 │   ├── Aiona.Console/           # [85%] NativeAOT CLI binary `Aiona` (`doctor`, `registry`, `demo`)
 │   └── Aiona.AppHost/           # [0% - Planned] .NET Aspire local orchestrator & OTel dashboard
 ├── tests/
-│   └── Aiona.Tests/             # [Implemented] 49 passing xUnit tests (Banner, Brain, Memory, Tools, Registry, Wakeword, Archive, Continuous Voice, OpenAI & Gemini STT, Speaker Registration & Listing)
+│   └── Aiona.Tests/             # [Implemented] 51 passing xUnit tests (Banner, Brain, Memory, Tools, Registry, Wakeword, Archive, Continuous Voice, OpenAI & Gemini STT, Ollama Selection, Speaker Registration & Listing)
 ├── services/                    # Standalone Python ML/audio workers & prototyping UI
 │   ├── wakeword/                # [90%] Training, CLI testing, `--worker` JSON-Lines IPC (Wakeword + Speaker ID + VAD/STT), `audio_archive.py`
 │   ├── speaker/                 # [Implemented] WeSpeaker enrollment (`--json` / `--speaker-id`) & continuous identification
@@ -219,4 +219,4 @@ sequenceDiagram
 | **Phase 1** | `.NET 10` Brain Core & Worker IPC | NativeAOT `Aiona.Core` (embedded `BANNER`), `Aiona.Brain`, `Aiona.Llm`, `Aiona.Workers`, `Aiona.Host`, `Aiona.Console` (**Done**); live `PythonWakewordWorker` (wakeword + speaker ID + continuous VAD/STT), `OpenAiSttWorker`, `GeminiSttWorker` (`Google.GenAI` SDK), `WakewordAudioArchiveStore` (**Done**); live streaming `TtsWorker` IPC + UI client switch (**Remaining**) | **In Progress (80%)** |
 | **Phase 2** | 6-Tier Cognitive Memory | SQLite FTS5 + vector cosine stores, speaker privacy isolation, temporal fact superseding, `HybridMemoryRetriever`, Standby `SessionMemoryConsolidator` (**Done**); automatic `bge-m3` embeddings, periodic sleep-cycle LLM extraction, Markdown RAG & encryption (**Remaining**) | **In Progress (80%)** |
 | **Phase 3** | Tooling, MCP & Proactive Engine | `AionaToolRegistry`, `SpeakerToolPolicyEvaluator` (Tier 0–3 + confirmation nonces), 4 built-in tools incl. multilingual `RegisterSpeakerTool` + `SpeakerRegistrationVoiceTranscriptHandler` (**Done**); `AionaBrainEngine` LLM tool-call execution loop, live `ModelContextProtocol` client host, async background task runner (**Remaining**) | **In Progress (60%)** |
-| **Phase 4** | Production Polish & Edge Expansion | Streaming `SentenceChunker`, `CancellationToken` barge-in, 10s inactivity countdown logs, `47/47` passing unit tests (**Done**); AEC voice barge-in, `Aiona.AppHost` Aspire orchestration, OTel tracing, earcons, multi-room satellites, eval suite (**Remaining**) | **Started (30%)** |
+| **Phase 4** | Production Polish & Edge Expansion | Streaming `SentenceChunker`, `CancellationToken` barge-in, 10s inactivity countdown logs, `51/51` passing unit tests (**Done**); AEC voice barge-in, `Aiona.AppHost` Aspire orchestration, OTel tracing, earcons, multi-room satellites, eval suite (**Remaining**) | **Started (30%)** |

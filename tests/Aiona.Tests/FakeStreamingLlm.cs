@@ -10,6 +10,9 @@ internal sealed class FakeStreamingLlm : IAionaChatClient
 
     public Task<bool> IsReachableAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 
+    public Task<IReadOnlyList<string>> ListAvailableModelsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
     public Task<LlmCompletionResponse> CompleteAsync(LlmCompletionRequest request, CancellationToken cancellationToken = default)
     {
         CallCount++;

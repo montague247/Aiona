@@ -7,4 +7,5 @@ namespace Aiona.Llm.Clients;
 [JsonSerializable(typeof(OllamaChatStreamLine))]
 [JsonSerializable(typeof(OllamaEmbedRequestPayload))]
 [JsonSerializable(typeof(OllamaEmbedResponsePayload))]
+[JsonSerializable(typeof(OllamaTagsResponsePayload))]
 internal sealed partial class OllamaJsonContext : JsonSerializerContext;

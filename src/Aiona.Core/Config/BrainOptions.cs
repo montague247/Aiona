@@ -33,4 +33,6 @@ public sealed record BrainOptions(
     [property: JsonPropertyName("stt_min_speech_seconds")] double SttMinSpeechSeconds = 0.45,
     [property: JsonPropertyName("stt_min_silence_seconds")] double SttMinSilenceSeconds = 0.7,
     [property: JsonPropertyName("stt_max_utterance_seconds")] double SttMaxUtteranceSeconds = 20.0,
-    [property: JsonPropertyName("stt_language_candidates")] string SttLanguageCandidates = "de,en");
+    [property: JsonPropertyName("stt_language_candidates")] string SttLanguageCandidates = "de,en",
+    [property: JsonPropertyName("tts_enabled")] bool TtsEnabled = true,
+    [property: JsonPropertyName("system_prompt")] string SystemPrompt = "Answer concisely in natural spoken sentences suitable for text-to-speech, matching the user's language (German or English). Avoid markdown tables or code blocks unless asked.");
