@@ -8,8 +8,11 @@ using Serilog;
 
 namespace Aiona.Host;
 
-/// <summary>Extends LoggingVoiceTranscriptHandler with rule-based text matching that invokes aiona.speaker.register just as a future AI tool caller will.</summary>
-internal sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTranscriptHandler
+/// <summary>
+/// Extends <see cref="LoggingVoiceTranscriptHandler"/> with rule-based EN/DE text matching
+/// that invokes <c>aiona.speaker.register</c> and <c>aiona.speaker.list</c> just as a future AI tool caller will.
+/// </summary>
+public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTranscriptHandler
 {
     private static readonly TimeSpan PendingTimeout = TimeSpan.FromMinutes(2);
 
@@ -35,6 +38,33 @@ internal sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTr
     {
         await base.HandleTranscriptAsync(transcript, cancellationToken);
 
+        var snapshot = Brain.GetSnapshot();
+        var activeSpeaker = transcript.Speaker ?? snapshot.CurrentSpeaker;
+
+        var listIntent = SpeakerRegistrationIntentParser.TryMatchListIntent(
+            transcript.Text,
+            transcript.DetectedLanguage);
+        if (listIntent is not null)
+        {
+            var listArgsJson = JsonSerializer.Serialize(
+                new SpeakerListHttpRequest(listIntent.Language),
+                AionaHostJsonContext.Default.SpeakerListHttpRequest);
+            var listCtx = new ToolExecutionContext(
+                TurnId: $"stt_{Guid.NewGuid().ToString("N")[..8]}",
+                SessionId: "voice_speaker_list",
+                Room: transcript.Room,
+                Speaker: activeSpeaker);
+
+            _log.Information("[AI Tool Dispatch] Executing aiona.speaker.list args={ArgsJson}", listArgsJson);
+            var listResult = await _tools.ExecuteAsync("aiona.speaker.list", listArgsJson, listCtx, cancellationToken);
+            _log.Information(
+                "[AI Tool Result] tool={Tool} succeeded={Succeeded} hint=\"{SpokenHint}\"",
+                listResult.ToolName,
+                listResult.Succeeded,
+                listResult.SpokenHint);
+            return null;
+        }
+
         var (argsRequest, hasPending) = ResolveRegistrationArguments(transcript);
         if (argsRequest is null)
         {
@@ -42,12 +72,11 @@ internal sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTr
         }
 
         var argsJson = JsonSerializer.Serialize(argsRequest, AionaHostJsonContext.Default.SpeakerRegisterHttpRequest);
-        var snapshot = Brain.GetSnapshot();
         var ctx = new ToolExecutionContext(
             TurnId: $"stt_{Guid.NewGuid().ToString("N")[..8]}",
             SessionId: hasPending ? "voice_register_followup" : "voice_register",
             Room: transcript.Room,
-            Speaker: transcript.Speaker ?? snapshot.CurrentSpeaker);
+            Speaker: activeSpeaker);
 
         _log.Information("[AI Tool Dispatch] Executing aiona.speaker.register args={ArgsJson}", argsJson);
         var result = await _tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, cancellationToken);

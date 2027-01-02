@@ -5,4 +5,9 @@ internal sealed record SpeakerRegistrationStrings(
     string CalibrationIntroFormat,
     string RegisteredFormat,
     string DuplicateIdFormat,
+    string NoSpeakersRegistered,
+    string ListSpeakersSingleFormat,
+    string ListSpeakersMultipleFormat,
+    string SampleSingular,
+    string SamplePlural,
     IReadOnlyList<string> CalibrationPhrases);

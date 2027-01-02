@@ -28,5 +28,6 @@
     <ProjectReference Include="..\..\src\Aiona.Memory\Aiona.Memory.csproj" />
     <ProjectReference Include="..\..\src\Aiona.Tools\Aiona.Tools.csproj" />
     <ProjectReference Include="..\..\src\Aiona.Workers\Aiona.Workers.csproj" />
+    <ProjectReference Include="..\..\src\Aiona.Host\Aiona.Host.csproj" />
   </ItemGroup>
 </Project>

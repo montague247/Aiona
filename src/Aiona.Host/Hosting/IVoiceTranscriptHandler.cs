@@ -3,7 +3,7 @@ using Aiona.Workers.Contracts;
 
 namespace Aiona.Host;
 
-internal interface IVoiceTranscriptHandler
+public interface IVoiceTranscriptHandler
 {
     Task<TurnResponse?> HandleTranscriptAsync(
         SttTranscriptEvent transcript,

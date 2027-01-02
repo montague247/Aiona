@@ -43,21 +43,24 @@ public sealed class RegisterSpeakerTool : IAionaTool
         using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson))
         {
             var root = doc.RootElement;
-            rawName = ReadOptionalString(root, "name");
-            requestedSpeakerId = ReadOptionalString(root, "speaker_id") ?? ReadOptionalString(root, "speakerId");
-            rawLanguage = ReadOptionalString(root, "language");
-            if (TryGetPropertyIgnoreCase(root, "capture_live", out var capEl)
+            rawName = SpeakerProfileCatalog.ReadOptionalString(root, "name");
+            requestedSpeakerId = SpeakerProfileCatalog.ReadOptionalString(root, "speaker_id")
+                                 ?? SpeakerProfileCatalog.ReadOptionalString(root, "speakerId");
+            rawLanguage = SpeakerProfileCatalog.ReadOptionalString(root, "language");
+            if (SpeakerProfileCatalog.TryGetPropertyIgnoreCase(root, "capture_live", out var capEl)
                 && capEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
             {
                 captureLive = capEl.GetBoolean();
             }
 
-            if (TryGetPropertyIgnoreCase(root, "samples", out var sampEl) && sampEl.ValueKind == JsonValueKind.Number)
+            if (SpeakerProfileCatalog.TryGetPropertyIgnoreCase(root, "samples", out var sampEl)
+                && sampEl.ValueKind == JsonValueKind.Number)
             {
                 samples = Math.Clamp(sampEl.GetInt32(), 1, 10);
             }
 
-            if (TryGetPropertyIgnoreCase(root, "audio_files", out var filesEl) && filesEl.ValueKind == JsonValueKind.Array)
+            if (SpeakerProfileCatalog.TryGetPropertyIgnoreCase(root, "audio_files", out var filesEl)
+                && filesEl.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in filesEl.EnumerateArray())
                 {
@@ -179,12 +182,12 @@ public sealed class RegisterSpeakerTool : IAionaTool
 
     private string ResolveUniqueSpeakerId(string? name, string? requestedSpeakerId)
     {
-        var persisted = LoadPersistedSpeakerIds();
+        var persisted = SpeakerProfileCatalog.LoadSpeakerIds(_options.ProfilesPath);
         lock (_gate)
         {
             if (!string.IsNullOrWhiteSpace(requestedSpeakerId))
             {
-                var sanitized = SlugifyId(requestedSpeakerId);
+                var sanitized = SpeakerProfileCatalog.SlugifyId(requestedSpeakerId);
                 if (persisted.Contains(sanitized))
                 {
                     throw new InvalidOperationException(
@@ -197,7 +200,7 @@ public sealed class RegisterSpeakerTool : IAionaTool
                 return sanitized;
             }
 
-            var prefix = string.IsNullOrWhiteSpace(name) ? "spk" : $"spk_{SlugifyId(name)}";
+            var prefix = string.IsNullOrWhiteSpace(name) ? "spk" : $"spk_{SpeakerProfileCatalog.SlugifyId(name)}";
             while (true)
             {
                 var candidate = $"{prefix}_{Guid.NewGuid().ToString("N")[..6]}";
@@ -207,94 +210,5 @@ public sealed class RegisterSpeakerTool : IAionaTool
                 }
             }
         }
-    }
-
-    private HashSet<string> LoadPersistedSpeakerIds()
-    {
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(_options.ProfilesPath) || !File.Exists(_options.ProfilesPath))
-        {
-            return ids;
-        }
-
-        try
-        {
-            using var stream = File.OpenRead(_options.ProfilesPath);
-            using var doc = JsonDocument.Parse(stream);
-            if (!doc.RootElement.TryGetProperty("speakers", out var speakersEl) || speakersEl.ValueKind != JsonValueKind.Object)
-            {
-                return ids;
-            }
-
-            foreach (var prop in speakersEl.EnumerateObject())
-            {
-                ids.Add(SlugifyId(prop.Name));
-                if (prop.Value.ValueKind == JsonValueKind.Object
-                    && prop.Value.TryGetProperty("speaker_id", out var idEl)
-                    && idEl.ValueKind == JsonValueKind.String)
-                {
-                    var storedId = idEl.GetString();
-                    if (!string.IsNullOrWhiteSpace(storedId))
-                    {
-                        ids.Add(storedId.Trim());
-                    }
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException)
-        {
-        }
-
-        return ids;
-    }
-
-    private static string SlugifyId(string raw)
-    {
-        var sb = new StringBuilder(raw.Length);
-        var prevUnderscore = false;
-        foreach (var ch in raw.Trim().ToLowerInvariant())
-        {
-            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
-            {
-                sb.Append(ch);
-                prevUnderscore = ch == '_';
-            }
-            else if (!prevUnderscore && sb.Length > 0)
-            {
-                sb.Append('_');
-                prevUnderscore = true;
-            }
-        }
-
-        var trimmed = sb.ToString().Trim('_');
-        return string.IsNullOrWhiteSpace(trimmed) ? "speaker" : trimmed;
-    }
-
-    private static string? ReadOptionalString(JsonElement root, string name) =>
-        TryGetPropertyIgnoreCase(root, name, out var el) && el.ValueKind == JsonValueKind.String
-            ? el.GetString()
-            : null;
-
-    private static bool TryGetPropertyIgnoreCase(JsonElement root, string name, out JsonElement value)
-    {
-        if (root.ValueKind == JsonValueKind.Object)
-        {
-            if (root.TryGetProperty(name, out value))
-            {
-                return true;
-            }
-
-            foreach (var prop in root.EnumerateObject())
-            {
-                if (prop.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = prop.Value;
-                    return true;
-                }
-            }
-        }
-
-        value = default;
-        return false;
     }
 }

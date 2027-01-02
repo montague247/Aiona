@@ -35,6 +35,47 @@ public static partial class SpeakerRegistrationIntentParser
         "voice registration"
     ];
 
+    private static readonly string[] GermanListTriggers =
+    [
+        "liste alle sprecher",
+        "liste sprecher",
+        "liste registrierte sprecher",
+        "liste alle benutzer",
+        "liste benutzer",
+        "liste registrierte benutzer",
+        "registrierte sprecher auflisten",
+        "registrierte benutzer auflisten",
+        "alle sprecher auflisten",
+        "alle benutzer auflisten",
+        "sprecher auflisten",
+        "benutzer auflisten",
+        "welche sprecher sind registriert",
+        "welche benutzer sind registriert",
+        "wer ist registriert",
+        "zeige registrierte sprecher",
+        "zeige registrierte benutzer",
+        "zeige alle sprecher",
+        "zeige alle benutzer"
+    ];
+
+    private static readonly string[] EnglishListTriggers =
+    [
+        "list all speakers",
+        "list registered speakers",
+        "list speakers",
+        "list all users",
+        "list registered users",
+        "list users",
+        "show all speakers",
+        "show registered speakers",
+        "show all users",
+        "show registered users",
+        "which speakers are registered",
+        "which users are registered",
+        "who is registered",
+        "who is enrolled"
+    ];
+
     private static readonly HashSet<string> CancelPhrases = new(StringComparer.OrdinalIgnoreCase)
     {
         "cancel",
@@ -55,50 +96,67 @@ public static partial class SpeakerRegistrationIntentParser
 
     public static SpeakerRegistrationIntent? TryMatchStartIntent(string? transcriptText, string? detectedLanguage = null)
     {
-        if (string.IsNullOrWhiteSpace(transcriptText))
+        if (!TryMatchTrigger(transcriptText, detectedLanguage, GermanTriggers, EnglishTriggers, out var normalized, out var matchedTrigger, out var language))
         {
             return null;
         }
 
-        var normalized = transcriptText.Trim();
+        var speakerName = ExtractInlineName(normalized, matchedTrigger);
+        return new SpeakerRegistrationIntent(speakerName, language);
+    }
+
+    public static SpeakerListIntent? TryMatchListIntent(string? transcriptText, string? detectedLanguage = null)
+    {
+        if (!TryMatchTrigger(transcriptText, detectedLanguage, GermanListTriggers, EnglishListTriggers, out _, out _, out var language))
+        {
+            return null;
+        }
+
+        return new SpeakerListIntent(language);
+    }
+
+    private static bool TryMatchTrigger(
+        string? transcriptText,
+        string? detectedLanguage,
+        string[] germanTriggers,
+        string[] englishTriggers,
+        out string normalized,
+        out string matchedTrigger,
+        out string language)
+    {
+        normalized = string.Empty;
+        matchedTrigger = string.Empty;
+        language = "en";
+
+        if (string.IsNullOrWhiteSpace(transcriptText))
+        {
+            return false;
+        }
+
+        normalized = transcriptText.Trim();
         var lower = normalized.ToLowerInvariant();
 
-        string? matchedTrigger = null;
-        var matchedGerman = false;
-
-        foreach (var phrase in GermanTriggers)
+        foreach (var phrase in germanTriggers)
         {
             if (lower.Contains(phrase, StringComparison.Ordinal))
             {
                 matchedTrigger = phrase;
-                matchedGerman = true;
-                break;
+                language = "de";
+                return true;
             }
         }
 
-        if (matchedTrigger is null)
+        foreach (var phrase in englishTriggers)
         {
-            foreach (var phrase in EnglishTriggers)
+            if (lower.Contains(phrase, StringComparison.Ordinal))
             {
-                if (lower.Contains(phrase, StringComparison.Ordinal))
-                {
-                    matchedTrigger = phrase;
-                    break;
-                }
+                matchedTrigger = phrase;
+                language = SpeakerRegistrationLocalization.NormalizeLanguage(detectedLanguage, "en");
+                return true;
             }
         }
 
-        if (matchedTrigger is null)
-        {
-            return null;
-        }
-
-        var language = matchedGerman
-            ? "de"
-            : SpeakerRegistrationLocalization.NormalizeLanguage(detectedLanguage, "en");
-
-        var speakerName = ExtractInlineName(normalized, matchedTrigger);
-        return new SpeakerRegistrationIntent(speakerName, language);
+        return false;
     }
 
     public static bool TryExtractFollowUpName(string? transcriptText, out string? name, out bool isCancel)

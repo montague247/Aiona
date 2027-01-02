@@ -362,7 +362,7 @@ dotnet publish src/Aiona.Console -c Release -o artifacts/console
 
 ### `Aiona.Host` (Minimal API & SSE Server)
 
-[src/Aiona.Host/Program.cs](src/Aiona.Host/Program.cs) hosts the stateful `AionaBrainEngine` alongside SQLite 6-tier memory, the tool registry (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`), `WorkerSupervisorHostedService`, `BrainInactivityMonitorWorker`, and `OllamaChatClient`.
+[src/Aiona.Host/Program.cs](src/Aiona.Host/Program.cs) hosts the stateful `AionaBrainEngine` alongside SQLite 6-tier memory, the tool registry (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`, `aiona.speaker.list`), `WorkerSupervisorHostedService`, `BrainInactivityMonitorWorker`, and `OllamaChatClient`.
 
 **Configuration & Runtime Paths (relative to working directory):**
 - **AI Registry**: `config/ai_registry.json` (checked in working directory, then executable directory; falls back to an empty registry if missing).
@@ -395,8 +395,9 @@ dotnet publish src/Aiona.Host -c Release -o artifacts/host
 | `GET /api/audio-archive` | Returns Audio Archive status (`active`, resolved `environment`, `archiveDirectory`, `entryCount`, `totalBytes`). |
 | `GET /api/audio-archive/recent` | Lists recent archived wake-word match metadata entries (`?limit=20`, up to `100`). |
 | `POST /api/speaker/register` | Invokes `aiona.speaker.register` (`Tier0ReadOnly`) to prompt for name, assign a unique `speaker_id`, return localized calibration phrases, or enroll from WAVs / live mic (`en`, `de`, `fr`, `es`). |
+| `GET /api/speaker/list` | Invokes `aiona.speaker.list` (`Tier0ReadOnly`) to list registered speakers from `models/speaker/profiles.json` (`?language=en\|de`). |
 | `POST /api/speaker/reload` | Sends `reload_speakers` to the running wake-word worker so updated `models/speaker/profiles.json` take effect without restarting `Aiona.Host`. |
-| `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`). |
+| `GET /api/tools` | Lists registered `ToolDescriptor` definitions (`aiona.system.status`, `aiona.memory.forget_recent`, `aiona.memory.remind`, `aiona.speaker.register`, `aiona.speaker.list`). |
 | `GET /api/workers` | Lists supervised worker statuses (`WorkerHealthStatus`) and platform-specific IPC endpoints. |
 | `GET /api/registry` | Returns the loaded `AiRegistryDocument`. |
 | `POST /api/memory/recall` | Queries `HybridMemoryRetriever`. JSON body: `{"query": "..."}`. |
@@ -467,6 +468,53 @@ curl -s -X POST http://127.0.0.1:8765/api/speaker/register \
 ```
 
 When `audioFiles` or `captureLive: true` completes, `Aiona.Host` runs [services/speaker/register.py](services/speaker/register.py) (`--speaker-id`, `--language`, `--json`), writes the unique `speaker_id` and language into `models/speaker/profiles.json` (saving WAVs under `models/speaker/recordings/<speaker_id>/`), and automatically signals the running `PythonWakewordWorker` (`reload_speakers`) so wake-word speaker identification recognizes the newly registered speaker without restarting `Aiona.Host` (you can also call `POST /api/speaker/reload` manually after external CLI registrations).
+
+### Voice Speaker Registration & Listing (`SpeakerRegistrationVoiceTranscriptHandler`)
+
+`Aiona.Host` wires [SpeakerRegistrationVoiceTranscriptHandler](src/Aiona.Host/Hosting/SpeakerRegistrationVoiceTranscriptHandler.cs) as `IVoiceTranscriptHandler` (extending `LoggingVoiceTranscriptHandler`). Every STT transcript from live post-wakeword listening — or simulated via `POST /api/stt/transcript` / `POST /api/stt/transcribe?submit=true` — is logged and checked deterministically against English (`en`) and German (`de`) triggers in [SpeakerRegistrationIntentParser](src/Aiona.Tools/Builtins/SpeakerRegistrationIntentParser.cs) before full LLM tool-calling is attached.
+
+1. **Register a new user in one turn (inline name, `en` or `de`)**:
+   - **English**: Say `"Register my voice as Anna"` or `"Please register a speaker named Anna"` -> invokes `aiona.speaker.register` with `{"name":"Anna","language":"en"}`.
+   - **German**: Say `"Registriere mich als Dirk"` or `"Sprecher registrieren mit dem Namen Anna"` -> invokes `aiona.speaker.register` with `{"name":"Dirk","language":"de"}`.
+
+2. **Register a new user in two turns (interactive name prompt, 2-minute window)**:
+   - **Turn 1**: Say `"Please register a speaker"` (`en`) or `"Bitte meine Stimme registrieren"` (`de`). `aiona.speaker.register` runs without `name`, returns `status: "awaiting_name"` with a reserved `speaker_id`, and stores pending registration state for 2 minutes.
+   - **Turn 2**: Reply with your name (1–4 words, optional intro prefix), e.g. `"My name is John"` / `"John"` (`en`) or `"Mein Name ist Lukas"` / `"Ich heiße Anna"` (`de`). The handler passes the pending `speaker_id` and `language` to `aiona.speaker.register`, which responds with localized calibration sentences (`status: "awaiting_samples"`).
+   - **Cancel while pending**: Say `"Cancel"` / `"Stop"` (`en`) or `"Abbrechen"` / `"Stopp"` (`de`).
+
+3. **List registered users (`en` or `de`)**:
+   - **English voice phrases**: `"List speakers"`, `"List registered users"`, `"Show registered speakers"`, `"Who is registered?"` -> dispatches `aiona.speaker.list` (`{"language":"en"}`) and logs `[AI Tool Result] ...`.
+   - **German voice phrases**: `"Liste alle Sprecher"`, `"Welche Benutzer sind registriert?"`, `"Wer ist registriert?"`, `"Zeige registrierte Sprecher"` -> dispatches `aiona.speaker.list` (`{"language":"de"}`).
+   - *(Listing works cleanly even if a multi-turn registration is awaiting a name without treating the list query as a speaker name.)*
+
+4. **Test via HTTP without a microphone**:
+
+```bash
+# Single-turn voice transcript simulation (German & English registration)
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Registriere mich als Anna","language":"de"}'
+
+# Two-turn voice simulation (English)
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Please register a speaker","language":"en"}'
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"My name is John","language":"en"}'
+
+# Simulate voice listing (en & de)
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Who is registered?","language":"en"}'
+curl -s -X POST http://127.0.0.1:8765/api/stt/transcript \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Welche Sprecher sind registriert?","language":"de"}'
+
+# Direct HTTP listing via aiona.speaker.list
+curl -s "http://127.0.0.1:8765/api/speaker/list?language=en"
+curl -s "http://127.0.0.1:8765/api/speaker/list?language=de"
+```
 
 ### Using OpenAI (STT)
 

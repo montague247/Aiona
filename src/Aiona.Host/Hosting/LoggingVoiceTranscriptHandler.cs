@@ -6,7 +6,7 @@ using Serilog;
 namespace Aiona.Host;
 
 /// <summary>Logs recognized STT transcripts and speaker attribution while keeping Brain activity alive without calling an LLM.</summary>
-internal class LoggingVoiceTranscriptHandler : IVoiceTranscriptHandler
+public class LoggingVoiceTranscriptHandler : IVoiceTranscriptHandler
 {
     private readonly IAionaBrain _brain;
     private readonly Serilog.ILogger _log = Log.ForContext<LoggingVoiceTranscriptHandler>();

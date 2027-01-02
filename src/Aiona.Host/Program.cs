@@ -103,12 +103,14 @@ public static class Program
                 reg.Register(new ScheduleReminderTool(sp.GetRequiredService<IProspectiveMemoryStore>()));
                 var profilesPath = Path.Combine(repoRoot, "models", "speaker", "profiles.json");
                 var recordingsDir = Path.Combine(repoRoot, "models", "speaker", "recordings");
+                var speakerToolOptions = new RegisterSpeakerToolOptions(
+                    ProfilesPath: profilesPath,
+                    RecordingsDirectory: recordingsDir,
+                    DefaultLanguage: "en");
                 reg.Register(new RegisterSpeakerTool(
-                    new RegisterSpeakerToolOptions(
-                        ProfilesPath: profilesPath,
-                        RecordingsDirectory: recordingsDir,
-                        DefaultLanguage: "en"),
+                    speakerToolOptions,
                     sp.GetService<ISpeakerEnrollmentExecutor>()));
+                reg.Register(new ListSpeakersTool(speakerToolOptions));
                 return reg;
             });
 
@@ -413,6 +415,23 @@ public static class Program
                     Room: options.Room,
                     Speaker: snapshot.CurrentSpeaker);
                 var result = await tools.ExecuteAsync("aiona.speaker.register", argsJson, ctx, ct);
+                return Results.Ok(result);
+            });
+            app.MapGet("/api/speaker/list", async (
+                string? language,
+                IAionaBrain brain,
+                IToolRegistry tools,
+                CancellationToken ct) =>
+            {
+                var snapshot = brain.GetSnapshot();
+                var payload = new SpeakerListHttpRequest(string.IsNullOrWhiteSpace(language) ? "en" : language);
+                var argsJson = JsonSerializer.Serialize(payload, AionaHostJsonContext.Default.SpeakerListHttpRequest);
+                var ctx = new ToolExecutionContext(
+                    TurnId: $"lst_{Guid.NewGuid().ToString("N")[..8]}",
+                    SessionId: "api",
+                    Room: options.Room,
+                    Speaker: snapshot.CurrentSpeaker);
+                var result = await tools.ExecuteAsync("aiona.speaker.list", argsJson, ctx, ct);
                 return Results.Ok(result);
             });
             app.MapPost("/api/speaker/reload", async (IWakewordWorker wakeword, CancellationToken ct) =>

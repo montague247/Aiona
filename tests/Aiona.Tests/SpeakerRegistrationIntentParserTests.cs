@@ -72,4 +72,62 @@ public sealed class SpeakerRegistrationIntentParserTests
             Directory.Delete(tmp, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task ListSpeakersToolAndIntentParser_WorkInEnglishAndGerman()
+    {
+        var enList = SpeakerRegistrationIntentParser.TryMatchListIntent("Who is registered right now?", "en");
+        Assert.NotNull(enList);
+        Assert.Equal("en", enList!.Language);
+
+        var deList = SpeakerRegistrationIntentParser.TryMatchListIntent("Welche Benutzer sind registriert?", "de");
+        Assert.NotNull(deList);
+        Assert.Equal("de", deList!.Language);
+
+        Assert.Null(SpeakerRegistrationIntentParser.TryMatchListIntent("Tell me a joke", "en"));
+
+        var tmp = Path.Combine(Path.GetTempPath(), $"aiona_list_spk_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var profilesPath = Path.Combine(tmp, "profiles.json");
+            var registry = new AionaToolRegistry(new SpeakerToolPolicyEvaluator());
+            registry.Register(new ListSpeakersTool(new RegisterSpeakerToolOptions(ProfilesPath: profilesPath)));
+
+            var ctx = new ToolExecutionContext("t1", "s1", "desk", SpeakerIdentity.AnonymousGuest());
+            var emptyEn = await registry.ExecuteAsync("aiona.speaker.list", """{"language":"en"}""", ctx);
+            Assert.True(emptyEn.Succeeded);
+            Assert.Contains("no registered speakers", emptyEn.SpokenHint, StringComparison.OrdinalIgnoreCase);
+
+            var emptyDe = await registry.ExecuteAsync("aiona.speaker.list", """{"language":"de"}""", ctx);
+            Assert.True(emptyDe.Succeeded);
+            Assert.Contains("keine Sprecher registriert", emptyDe.SpokenHint, StringComparison.OrdinalIgnoreCase);
+
+            await File.WriteAllTextAsync(profilesPath, """
+            {
+              "version": 1,
+              "speakers": {
+                "Dirk": { "speaker_id": "spk_dirk_01", "language": "de", "samples": [{}, {}] },
+                "Anna": { "speaker_id": "spk_anna_02", "language": "en", "samples": [{}] }
+              }
+            }
+            """);
+
+            var populatedEn = await registry.ExecuteAsync("aiona.speaker.list", """{"language":"en"}""", ctx);
+            Assert.True(populatedEn.Succeeded);
+            Assert.Contains("2 registered speakers", populatedEn.SpokenHint, StringComparison.Ordinal);
+            Assert.Contains("Anna (spk_anna_02, 1 sample)", populatedEn.SpokenHint, StringComparison.Ordinal);
+            Assert.Contains("Dirk (spk_dirk_01, 2 samples)", populatedEn.SpokenHint, StringComparison.Ordinal);
+
+            var populatedDe = await registry.ExecuteAsync("aiona.speaker.list", """{"language":"de"}""", ctx);
+            Assert.True(populatedDe.Succeeded);
+            Assert.Contains("2 Sprecher registriert", populatedDe.SpokenHint, StringComparison.Ordinal);
+            Assert.Contains("Anna (spk_anna_02, 1 Sprachprobe)", populatedDe.SpokenHint, StringComparison.Ordinal);
+            Assert.Contains("Dirk (spk_dirk_01, 2 Sprachproben)", populatedDe.SpokenHint, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tmp, recursive: true);
+        }
+    }
 }
