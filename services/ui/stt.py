@@ -29,6 +29,7 @@ STT_MODELS: dict[str, str] = {
     "whisper-base": "sherpa-onnx-whisper-base.tar.bz2",
     "whisper-small": "sherpa-onnx-whisper-small.tar.bz2",
     "whisper-turbo": "sherpa-onnx-whisper-turbo.tar.bz2",
+    "whisper-large-v3": "sherpa-onnx-whisper-large-v3.tar.bz2",
     "whisper-tiny.en": "sherpa-onnx-whisper-tiny.en.tar.bz2",
     "whisper-base.en": "sherpa-onnx-whisper-base.en.tar.bz2",
 }
@@ -141,7 +142,7 @@ def _pick_model_file(model_dir: Path, pattern_int8: str, pattern_full: str) -> P
 
 def ensure_whisper_model_dir(model_id: str, models_dir: Path) -> Path:
     """Ensure the specified sherpa-onnx Whisper archive is downloaded and extracted."""
-    spec = model_id.strip() or "whisper-base"
+    spec = model_id.strip() or "whisper-large-v3"
     candidate = Path(spec).expanduser()
     if candidate.is_dir():
         return candidate.resolve()

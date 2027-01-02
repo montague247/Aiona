@@ -90,7 +90,7 @@ All existing settings from [config/ui.json](file:///Users/vwkvvt8/Projects/Aiona
   "speech": {
     "wakeword": { "model": "aiona", "threshold": 0.5 },
     "speaker": { "model": "wespeaker-resnet34-lm", "threshold": 0.55 },
-    "stt": { "model": "whisper-base", "language_candidates": "de,en" },
+    "stt": { "model": "whisper-large-v3", "language_candidates": "de,en" },
     "tts": {
       "voice": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
       "chatterbox_audio_prompts_by_language": { "de": "preset:amy" },

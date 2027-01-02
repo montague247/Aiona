@@ -11,7 +11,7 @@ public sealed record BrainOptions(
     string EmbeddingModel = "bge-m3",
     string OllamaBaseUrl = "http://127.0.0.1:11434",
     string WakewordModel = "aiona",
-    string SttModel = "whisper-base",
+    string SttModel = "whisper-large-v3",
     string TtsVoice = "chatterbox-v3:de",
     string SqliteMemoryPath = "data/aiona_memory.db",
     int EpisodicRecallLimit = 6,

@@ -162,9 +162,9 @@ public static class Program
             if (SttModelHelper.IsCloudSttModel(effectiveSttModel) && !options.AllowCloudFallback)
             {
                 Log.Warning(
-                    "Configured STT model {SttModel} requires external cloud access, but AllowCloudFallback is false; falling back to local whisper-base.",
+                    "Configured STT model {SttModel} requires external cloud access, but AllowCloudFallback is false; falling back to local whisper-large-v3.",
                     effectiveSttModel);
-                effectiveSttModel = "whisper-base";
+                effectiveSttModel = "whisper-large-v3";
             }
 
             builder.Services.AddSingleton<ISttWorker>(sp =>

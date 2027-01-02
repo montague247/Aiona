@@ -14,6 +14,7 @@ public sealed class OpenAiSttWorkerTests
     [InlineData("openai:gpt-transcribe", true, "gpt-transcribe")]
     [InlineData("openai/whisper-1", true, "whisper-1")]
     [InlineData("whisper-base", false, "whisper-base")]
+    [InlineData("whisper-large-v3", false, "whisper-large-v3")]
     public void ModelDetectionAndNormalization_WorkAsExpected(
         string input,
         bool expectedOpenAi,

@@ -20,7 +20,7 @@ public sealed record WakewordWorkerOptions(
     double SpeakerThreshold = 0.55,
     double SpeakerMinMargin = 0.03,
     bool ContinuousListeningAfterWakeword = true,
-    string SttModel = "whisper-base",
+    string SttModel = "whisper-large-v3",
     string SttModelsDirectory = "models/stt",
     string SttLanguageCandidates = "de,en",
     double VadThreshold = 0.5,

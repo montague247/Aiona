@@ -421,8 +421,8 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--stt-model",
-        default="whisper-base",
-        help="sherpa-onnx Whisper STT model ID (default: whisper-base)",
+        default="whisper-large-v3",
+        help="sherpa-onnx Whisper STT model ID (default: whisper-large-v3)",
     )
     parser.add_argument(
         "--stt-models-dir",

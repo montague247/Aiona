@@ -42,7 +42,7 @@
     "enrollment_language": "mixed"
   },
   "stt": {
-    "model": "whisper-base",
+    "model": "whisper-large-v3",
     "models_dir": "models/stt",
     "language": "",
     "language_candidates": "de,en",

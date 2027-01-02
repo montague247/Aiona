@@ -350,7 +350,7 @@ def run_wakeword_worker(
     speaker_threshold: float = 0.55,
     speaker_min_margin: float = 0.03,
     continuous_stt: bool = False,
-    stt_model: str = "whisper-base",
+    stt_model: str = "whisper-large-v3",
     stt_models_dir: Optional[Path] = None,
     stt_language_candidates: str = "de,en",
     vad_threshold: float = 0.5,

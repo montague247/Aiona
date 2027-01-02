@@ -74,6 +74,13 @@ public sealed class TargetArchitectureTests
 
         var embRoute = router.ResolveRoute("embeddings", includesPrivateMemory: true, allowCloudFallback: false);
         Assert.Equal("bge-m3", embRoute.Model.Id);
+
+        var sttRoute = router.ResolveRoute("stt", includesPrivateMemory: true, allowCloudFallback: false);
+        Assert.Equal("sherpa_onnx", sttRoute.Provider.Id);
+        Assert.Equal("whisper-large-v3", sttRoute.Model.Id);
+
+        Assert.Equal("whisper-large-v3", new BrainOptions().SttModel);
+        Assert.Equal("whisper-large-v3", new WakewordWorkerOptions(".", "python").SttModel);
     }
 
     [Fact]

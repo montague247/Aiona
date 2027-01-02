@@ -76,7 +76,7 @@ class SpeakerConfig:
 
 @dataclass(frozen=True)
 class SttConfig:
-    model: str = "whisper-base"
+    model: str = "whisper-large-v3"
     models_dir: Path = REPO_ROOT / "models" / "stt"
     language: str = ""
     language_candidates: str = "de,en"
@@ -282,7 +282,7 @@ def load_ui_config(config_path: Optional[Path] = None) -> UiConfig:
             enrollment_language=str(spk.get("enrollment_language", "mixed")),
         ),
         stt=SttConfig(
-            model=str(stt.get("model", "whisper-base")),
+            model=str(stt.get("model", "whisper-large-v3")),
             models_dir=resolve_repo_path(stt.get("models_dir", "models/stt")),
             language=str(stt.get("language", "")),
             language_candidates=str(stt.get("language_candidates", "de,en")),

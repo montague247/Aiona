@@ -3762,6 +3762,58 @@
       "input_sample_rate_hz": 16000
     },
     {
+      "id": "whisper-large-v3",
+      "display_name": "Whisper Large V3 (Multilingual)",
+      "provider": "sherpa_onnx",
+      "family": "whisper",
+      "modality": "stt",
+      "roles": [
+        "stt"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "audio_input": true,
+        "language_detection": true,
+        "multilingual": true
+      },
+      "languages": [
+        "de",
+        "en",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "ja",
+        "zh",
+        "ko"
+      ],
+      "parameter_size": "1.55B",
+      "quantization": "ONNX-INT8",
+      "latency_profile": "high",
+      "quality_tier": "flagship",
+      "pricing": {
+        "currency": "USD",
+        "input_per_1m_tokens": 0.0,
+        "output_per_1m_tokens": 0.0
+      },
+      "privacy_tier": "local_only",
+      "license": "MIT",
+      "status": "active",
+      "resource_requirements": {
+        "min_ram_gb": 6,
+        "recommended_ram_gb": 12,
+        "min_vram_gb": 4,
+        "hardware_targets": [
+          "apple_silicon_mps",
+          "cuda",
+          "cpu"
+        ]
+      },
+      "input_sample_rate_hz": 16000
+    },
+    {
       "id": "wespeaker-resnet34-lm",
       "display_name": "WeSpeaker ResNet34-LM",
       "provider": "sherpa_onnx",
@@ -7640,18 +7692,26 @@
       "description": "Post-wakeword speech-to-text transcription and language detection.",
       "primary": {
         "provider": "sherpa_onnx",
-        "model": "whisper-base"
+        "model": "whisper-large-v3"
       },
       "fallbacks": [
         {
           "provider": "sherpa_onnx",
+          "model": "whisper-turbo"
+        },
+        {
+          "provider": "sherpa_onnx",
           "model": "whisper-small"
+        },
+        {
+          "provider": "sherpa_onnx",
+          "model": "whisper-base"
         }
       ],
       "allowed_privacy_tiers": [
         "local_only"
       ],
-      "max_first_token_ms": 400
+      "max_first_token_ms": 800
     },
     "speaker_id": {
       "description": "Continuous speaker verification and multi-speaker attribution.",

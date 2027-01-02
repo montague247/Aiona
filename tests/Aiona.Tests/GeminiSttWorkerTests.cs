@@ -16,6 +16,7 @@ public sealed class GeminiSttWorkerTests
     [InlineData("google_gemini:gemini-transcribe-1", true, "gemini-transcribe-1", true)]
     [InlineData("gpt-transcribe", false, "gpt-transcribe", false)]
     [InlineData("whisper-base", false, "whisper-base", false)]
+    [InlineData("whisper-large-v3", false, "whisper-large-v3", false)]
     public void ModelDetectionAndNormalization_WorkAsExpected(
         string input,
         bool expectedGemini,
