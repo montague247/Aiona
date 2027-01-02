@@ -334,6 +334,14 @@ public sealed partial class AionaBrainEngine : IAionaBrain
             }
             PublishState();
 
+            _log.Information(
+                "[AI Request] turn={TurnId} model={Model} lang={Language} speaker={Speaker}: {Utterance}",
+                turn.TurnId,
+                selectedModel,
+                turn.Language,
+                turn.Speaker.DisplayName,
+                turn.Utterance);
+
             async IAsyncEnumerable<string> StreamSpeakableDeltas([EnumeratorCancellation] CancellationToken streamCt)
             {
                 await foreach (var chunk in _chatClient.StreamAsync(req, streamCt))
@@ -351,15 +359,35 @@ public sealed partial class AionaBrainEngine : IAionaBrain
                 var speakableSentence = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(sentence, stripThinking: true).Speakable;
                 if (string.IsNullOrWhiteSpace(speakableSentence)) continue;
 
+                _log.Information(
+                    "[AI Response] turn={TurnId} model={Model} lang={Language}: {Text}",
+                    turn.TurnId,
+                    selectedModel,
+                    turn.Language,
+                    speakableSentence);
                 await SpeakSafelyAsync(turn.TurnId, speakableSentence, turn.Language, ct);
             }
 
             var finalContent = Aiona.Llm.Clients.OllamaChatClient.SplitThinking(fullText.ToString(), stripThinking: true).Speakable;
             _working.AppendTurn(turn.SessionId, new WorkingTurn("assistant", "Aiona", turn.Language, finalContent, DateTimeOffset.UtcNow));
 
+            if (string.IsNullOrWhiteSpace(finalContent))
+            {
+                _log.Warning(
+                    "[AI Response] turn={TurnId} model={Model} produced no speakable text (rawChars={RawChars})",
+                    turn.TurnId,
+                    selectedModel,
+                    fullText.Length);
+            }
+
             sw.Stop();
-            _log.Information("Completed turn {TurnId} in {ElapsedMs}ms (lang={Language}, model={Model})",
-                turn.TurnId, sw.ElapsedMilliseconds, turn.Language, selectedModel);
+            _log.Information(
+                "Completed turn {TurnId} in {ElapsedMs}ms (lang={Language}, model={Model}, chars={CharCount})",
+                turn.TurnId,
+                sw.ElapsedMilliseconds,
+                turn.Language,
+                selectedModel,
+                finalContent.Length);
 
             return new TurnResponse(turn.TurnId, finalContent, turn.Language, selectedModel, executedTools, sw.ElapsedMilliseconds);
         }

@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Aiona.Brain.Abstractions;
 using Aiona.Core.Config;
 using Aiona.Core.Domain;
@@ -51,24 +52,45 @@ internal sealed class WakewordActivationHostedService : BackgroundService
             _options.IdentifySpeakerOnWakeword,
             _archiveStore.IsActive);
 
-        await foreach (var voiceEvent in _voiceWorker.StreamVoiceEventsAsync(stoppingToken))
+        var transcriptChannel = Channel.CreateBounded<SttTranscriptEvent>(
+            new BoundedChannelOptions(16)
+            {
+                SingleReader = true,
+                FullMode = BoundedChannelFullMode.DropOldest,
+            });
+
+        var transcriptWorker = ProcessTranscriptsAsync(transcriptChannel.Reader, stoppingToken);
+        var stateSyncWorker = SyncTtsStateAsync(stoppingToken);
+
+        try
         {
-            try
+            await foreach (var voiceEvent in _voiceWorker.StreamVoiceEventsAsync(stoppingToken))
             {
-                await HandleVoiceEventAsync(voiceEvent, stoppingToken);
+                try
+                {
+                    await HandleVoiceEventAsync(voiceEvent, transcriptChannel.Writer, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _log.Error(ex, "Failed to handle voice event {EventKind}", voiceEvent.Kind);
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _log.Error(ex, "Failed to handle voice event {EventKind}", voiceEvent.Kind);
-            }
+        }
+        finally
+        {
+            transcriptChannel.Writer.TryComplete();
+            await Task.WhenAll(transcriptWorker, stateSyncWorker);
         }
     }
 
-    private async Task HandleVoiceEventAsync(VoiceListenerEvent voiceEvent, CancellationToken ct)
+    private async Task HandleVoiceEventAsync(
+        VoiceListenerEvent voiceEvent,
+        ChannelWriter<SttTranscriptEvent> transcriptWriter,
+        CancellationToken ct)
     {
         switch (voiceEvent.Kind)
         {
@@ -96,6 +118,12 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                         source: "wakeword_worker",
                         speakerId: detection.Speaker?.SpeakerId,
                         cancellationToken: ct);
+                }
+
+                var currentMode = _brain.GetSnapshot().Mode;
+                if (currentMode is BrainMode.Thinking or BrainMode.Speaking)
+                {
+                    await _brain.TriggerBargeInAsync(ct);
                 }
 
                 await _brain.HandleWakewordAsync(
@@ -126,7 +154,7 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                         cancellationToken: ct);
                 }
 
-                await _transcriptHandler.HandleTranscriptAsync(transcript, ct);
+                await transcriptWriter.WriteAsync(transcript, ct);
                 break;
 
             case VoiceListenerEventKind.ModeChanged:
@@ -135,6 +163,77 @@ internal sealed class WakewordActivationHostedService : BackgroundService
                     await _brain.SetModeAsync(BrainMode.Standby, voiceEvent.Reason ?? "worker inactivity timeout", ct);
                 }
                 break;
+        }
+    }
+
+    private async Task ProcessTranscriptsAsync(ChannelReader<SttTranscriptEvent> reader, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var transcript in reader.ReadAllAsync(ct))
+            {
+                try
+                {
+                    await _transcriptHandler.HandleTranscriptAsync(transcript, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _log.Error(ex, "Failed to process queued STT transcript");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task SyncTtsStateAsync(CancellationToken ct)
+    {
+        var lastTtsActive = false;
+        try
+        {
+            await foreach (var snapshot in _brain.StateStream.ReadAllAsync(ct))
+            {
+                var isSpeaking = snapshot.Mode == BrainMode.Speaking;
+                if (isSpeaking == lastTtsActive)
+                {
+                    continue;
+                }
+
+                lastTtsActive = isSpeaking;
+                try
+                {
+                    await _voiceWorker.SetTtsActiveAsync(isSpeaking, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _log.Debug(ex, "Failed to synchronize TTS active state ({IsSpeaking}) to voice worker", isSpeaking);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (lastTtsActive)
+            {
+                try
+                {
+                    await _voiceWorker.SetTtsActiveAsync(false, CancellationToken.None);
+                }
+                catch
+                {
+                }
+            }
         }
     }
 }

@@ -113,6 +113,7 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         var sb = new StringBuilder();
+        long? firstTokenMs = null;
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -121,6 +122,15 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
             var parsed = JsonSerializer.Deserialize(line, OllamaJsonContext.Default.OllamaChatStreamLine);
             if (parsed?.Message?.Content is { Length: > 0 } delta)
             {
+                if (firstTokenMs is null)
+                {
+                    firstTokenMs = sw.ElapsedMilliseconds;
+                    _log.Information(
+                        "[Ollama] Streaming started for {Model} (firstTokenMs={FirstTokenMs})",
+                        request.ModelId,
+                        firstTokenMs.Value);
+                }
+
                 sb.Append(delta);
                 yield return new LlmStreamChunk(delta, IsCompleted: false);
             }
@@ -135,7 +145,13 @@ public sealed partial class OllamaChatClient : IAionaChatClient, IAionaEmbedding
         var full = sb.ToString().Trim();
         var (speakable, thinking) = SplitThinking(full, request.StripThinking);
         var final = new LlmCompletionResponse(request.ModelId, full, speakable, thinking, [], sw.ElapsedMilliseconds);
-        _log.Debug("Ollama completed {Model} in {ElapsedMs}ms", request.ModelId, sw.ElapsedMilliseconds);
+        _log.Information(
+            "[Ollama] Completed {Model} in {ElapsedMs}ms (firstTokenMs={FirstTokenMs}, speakableChars={SpeakableChars}, thinkingChars={ThinkingChars})",
+            request.ModelId,
+            sw.ElapsedMilliseconds,
+            firstTokenMs ?? sw.ElapsedMilliseconds,
+            speakable.Length,
+            thinking.Length);
         yield return new LlmStreamChunk(string.Empty, IsCompleted: true, final);
     }
 

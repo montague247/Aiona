@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Aiona.Core.Domain;
 using Aiona.Workers.Contracts;
@@ -12,6 +13,8 @@ namespace Aiona.Workers.Runtime;
 /// <summary>Supervises the Python openWakeWord + Silero VAD + Speaker ID + Whisper STT subprocess.</summary>
 public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWorker, IAsyncDisposable
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     private readonly WakewordWorkerOptions _options;
     private readonly IWorkerSupervisor? _supervisor;
     private readonly ILogger _log = Log.ForContext<PythonWakewordWorker>();
@@ -59,6 +62,9 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWork
 
         return SendCommandAsync(new WakewordWorkerCommand("set_mode", Mode: wireMode), cancellationToken);
     }
+
+    public Task SetTtsActiveAsync(bool active, CancellationToken cancellationToken = default) =>
+        SendCommandAsync(new WakewordWorkerCommand("set_tts_active", Active: active), cancellationToken);
 
     public async IAsyncEnumerable<WakewordDetectionEvent> StreamActivationsAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -235,7 +241,10 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWork
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            StandardInputEncoding = Utf8NoBom,
+            StandardOutputEncoding = Utf8NoBom,
+            StandardErrorEncoding = Utf8NoBom
         };
 
         startInfo.ArgumentList.Add("-m");
@@ -331,7 +340,17 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWork
 
                 if (!string.IsNullOrWhiteSpace(line))
                 {
-                    _log.Debug("[voice worker stderr] {Line}", line);
+                    if (line.Contains("error", StringComparison.OrdinalIgnoreCase)
+                        || line.Contains("traceback", StringComparison.OrdinalIgnoreCase)
+                        || line.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                        || line.Contains("warning", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _log.Warning("[voice worker stderr] {Line}", line);
+                    }
+                    else
+                    {
+                        _log.Debug("[voice worker stderr] {Line}", line);
+                    }
                 }
             }
         }
@@ -356,7 +375,7 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWork
 
         try
         {
-            var json = JsonSerializer.Serialize(command, AionaWorkersJsonContext.Default.WakewordWorkerCommand);
+            var json = JsonSerializer.Serialize(command, AionaWorkersWireJsonContext.Default.WakewordWorkerCommand);
             lock (_stdinGate)
             {
                 if (!proc.HasExited)
@@ -394,7 +413,7 @@ public sealed class PythonWakewordWorker : IWakewordWorker, IContinuousVoiceWork
                     {
                         var stopJson = JsonSerializer.Serialize(
                             new WakewordWorkerCommand("stop"),
-                            AionaWorkersJsonContext.Default.WakewordWorkerCommand);
+                            AionaWorkersWireJsonContext.Default.WakewordWorkerCommand);
                         lock (_stdinGate)
                         {
                             if (!process.HasExited)

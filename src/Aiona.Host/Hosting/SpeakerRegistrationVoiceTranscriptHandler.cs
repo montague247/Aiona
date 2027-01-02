@@ -19,6 +19,7 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
 
     private readonly IToolRegistry _tools;
     private readonly ITtsWorker? _tts;
+    private readonly IContinuousVoiceWorker? _voiceWorker;
     private readonly BrainOptions _options;
     private readonly Serilog.ILogger _log = Log.ForContext<SpeakerRegistrationVoiceTranscriptHandler>();
     private readonly object _stateGate = new();
@@ -31,12 +32,14 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
         IAionaBrain brain,
         IToolRegistry tools,
         ITtsWorker? tts = null,
-        BrainOptions? options = null)
+        BrainOptions? options = null,
+        IContinuousVoiceWorker? voiceWorker = null)
         : base(brain)
     {
         _tools = tools;
         _tts = tts;
         _options = options ?? new BrainOptions();
+        _voiceWorker = voiceWorker;
     }
 
     public override async Task<TurnResponse?> HandleTranscriptAsync(
@@ -127,6 +130,16 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
 
         try
         {
+            if (_voiceWorker is not null)
+            {
+                await _voiceWorker.SetTtsActiveAsync(true, cancellationToken);
+            }
+
+            _log.Information(
+                "[AI Response] turn={TurnId} tool=true lang={Language}: {Text}",
+                turnId,
+                language,
+                spokenHint);
             await _tts.SpeakAsync(
                 new TtsSpeakRequest(turnId, spokenHint, _options.TtsVoice, language),
                 cancellationToken: cancellationToken);
@@ -138,6 +151,19 @@ public sealed class SpeakerRegistrationVoiceTranscriptHandler : LoggingVoiceTran
         catch (Exception ex)
         {
             _log.Warning(ex, "Failed to speak tool response via TTS");
+        }
+        finally
+        {
+            if (_voiceWorker is not null)
+            {
+                try
+                {
+                    await _voiceWorker.SetTtsActiveAsync(false, CancellationToken.None);
+                }
+                catch
+                {
+                }
+            }
         }
     }
 

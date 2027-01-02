@@ -13,6 +13,11 @@ from typing import Any, Optional
 
 import numpy as np
 
+# Reserve the original stdout pipe strictly for JSON-Lines messages so third-party
+# imports and warning prints cannot corrupt the C#/Python stdio protocol.
+_PROTO_STDOUT = sys.stdout
+sys.stdout = sys.stderr
+
 from tts.speak import (
     DEFAULT_CHATTERBOX_CACHE,
     DEFAULT_VOICE,
@@ -27,8 +32,8 @@ CORONA_BAND_COUNT = 24
 def _emit(payload: dict[str, Any], lock: threading.Lock) -> None:
     line = json.dumps(payload, ensure_ascii=False)
     with lock:
-        sys.stdout.write(line + "\n")
-        sys.stdout.flush()
+        _PROTO_STDOUT.write(line + "\n")
+        _PROTO_STDOUT.flush()
 
 
 def _compute_corona_telemetry(chunk: np.ndarray, sample_rate: int, turn_id: str) -> dict[str, Any]:
@@ -98,12 +103,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     def _stdin_reader() -> None:
         try:
             for raw in sys.stdin:
-                line = raw.strip()
+                line = raw.lstrip("\ufeff").strip()
                 if not line:
                     continue
                 try:
                     msg = json.loads(line)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as exc:
+                    _emit(
+                        {
+                            "type": "error",
+                            "turn_id": "",
+                            "message": f"Invalid JSON command on stdin: {exc}",
+                        },
+                        emit_lock,
+                    )
                     continue
                 if not isinstance(msg, dict):
                     continue
@@ -119,10 +132,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             shutdown_event.set()
             cmd_queue.put(None)
 
+    _emit({"type": "ready", "default_voice": args.default_voice}, emit_lock)
+
     reader_thread = threading.Thread(target=_stdin_reader, name="tts-stdin-reader", daemon=True)
     reader_thread.start()
-
-    _emit({"type": "ready", "default_voice": args.default_voice}, emit_lock)
 
     try:
         while True:
@@ -160,6 +173,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
 
             try:
+                sys.stderr.write(
+                    f"[tts-worker] Synthesizing turn={turn_id} voice={effective_voice} chars={len(text)}\n"
+                )
+                sys.stderr.flush()
                 info = service.speak(
                     text=text,
                     voice_spec=effective_voice,
@@ -169,6 +186,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                         emit_lock,
                     ),
                 )
+                duration_sec = float(info.get("duration_sec", 0.0))
+                completed = bool(info.get("completed", True))
+                resolved_voice = str(info.get("voice", effective_voice))
+                sys.stderr.write(
+                    f"[tts-worker] Finished turn={turn_id} voice={resolved_voice} duration={duration_sec:.2f}s completed={completed}\n"
+                )
+                sys.stderr.flush()
                 _emit(
                     {
                         "type": "telemetry",
@@ -184,9 +208,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                     {
                         "type": "done",
                         "turn_id": turn_id,
-                        "voice": str(info.get("voice", effective_voice)),
-                        "duration_sec": float(info.get("duration_sec", 0.0)),
-                        "completed": bool(info.get("completed", True)),
+                        "voice": resolved_voice,
+                        "duration_sec": duration_sec,
+                        "completed": completed,
                     },
                     emit_lock,
                 )

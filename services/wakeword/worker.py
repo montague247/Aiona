@@ -15,6 +15,10 @@ from typing import Any, Optional
 import numpy as np
 import sounddevice as sd
 
+# Reserve the original stdout pipe strictly for JSON-Lines protocol events.
+_PROTO_STDOUT = sys.stdout
+sys.stdout = sys.stderr
+
 from wakeword.audio_archive import (
     AudioRingBuffer,
     DEFAULT_ARCHIVE_DIR,
@@ -49,8 +53,8 @@ def emit_event(payload: dict[str, Any]) -> None:
     """Write one compact JSON event line to stdout atomically for parent supervision."""
     line = json.dumps(payload, ensure_ascii=True) + "\n"
     with _EMIT_LOCK:
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        _PROTO_STDOUT.write(line)
+        _PROTO_STDOUT.flush()
 
 
 def build_detection_event(
@@ -121,7 +125,7 @@ def is_blank_transcript(text: str) -> bool:
 
 def parse_control_command(line: str) -> Optional[dict[str, Any]]:
     """Parse a JSON control message received on stdin, ignoring empty or invalid lines."""
-    text = line.strip()
+    text = line.lstrip("\ufeff").strip()
     if not text:
         return None
     try:

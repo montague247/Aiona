@@ -15,6 +15,7 @@ public sealed class InMemoryWakewordWorker : IWakewordWorker, IContinuousVoiceWo
 
     public string ActiveModel { get; private set; }
     public BrainMode ListeningMode { get; private set; } = BrainMode.Standby;
+    public bool IsTtsActive { get; private set; }
 
     public InMemoryWakewordWorker(string initialModel = "aiona")
     {
@@ -43,6 +44,13 @@ public sealed class InMemoryWakewordWorker : IWakewordWorker, IContinuousVoiceWo
     {
         cancellationToken.ThrowIfCancellationRequested();
         ListeningMode = mode;
+        return Task.CompletedTask;
+    }
+
+    public Task SetTtsActiveAsync(bool active, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IsTtsActive = active;
         return Task.CompletedTask;
     }
 

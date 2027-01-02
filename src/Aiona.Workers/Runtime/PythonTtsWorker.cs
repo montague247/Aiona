@@ -16,12 +16,17 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
 {
     public const string WorkerIdName = "tts";
 
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly TimeSpan DefaultSpeakTimeout = TimeSpan.FromSeconds(180);
+
     private readonly TtsWorkerOptions _options;
     private readonly IWorkerSupervisor? _supervisor;
+    private readonly TimeSpan _speakTimeout;
     private readonly ILogger _log = Log.ForContext<PythonTtsWorker>();
 
     private readonly SemaphoreSlim _speakLock = new(1, 1);
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly SemaphoreSlim _stdinLock = new(1, 1);
     private readonly object _pendingGate = new();
 
     private Process? _process;
@@ -32,10 +37,16 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
     private TaskCompletionSource<bool>? _activeSpeakTcs;
     private Action<CoronaTelemetry>? _activeTelemetryCallback;
 
-    public PythonTtsWorker(TtsWorkerOptions options, IWorkerSupervisor? supervisor = null)
+    public PythonTtsWorker(
+        TtsWorkerOptions options,
+        IWorkerSupervisor? supervisor = null,
+        TimeSpan? speakTimeout = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _supervisor = supervisor;
+        _speakTimeout = speakTimeout is { TotalMilliseconds: > 0 } customTimeout
+            ? customTimeout
+            : DefaultSpeakTimeout;
     }
 
     public async Task SpeakAsync(
@@ -60,20 +71,49 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                 _activeTelemetryCallback = onTelemetry;
             }
 
-            await using var reg = cancellationToken.Register(() => _ = StopAsync(CancellationToken.None));
+            using var speakTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            speakTimeoutCts.CancelAfter(_speakTimeout);
+            await using var reg = speakTimeoutCts.Token.Register(() => _ = StopAsync(CancellationToken.None));
 
             var voiceSpec = string.IsNullOrWhiteSpace(request.VoiceSpec)
                 ? _options.DefaultVoice
                 : request.VoiceSpec.Trim();
+            var sw = Stopwatch.StartNew();
+            _log.Information(
+                "[TTS Speak] turn={TurnId} voice={Voice} lang={Language}: {Text}",
+                request.TurnId,
+                voiceSpec,
+                request.Language,
+                request.Text);
             var cmd = new TtsWorkerCommand(
                 Cmd: "speak",
                 TurnId: request.TurnId,
                 Text: request.Text,
                 Voice: voiceSpec,
                 Language: request.Language);
-            await SendCommandAsync(cmd, cancellationToken).ConfigureAwait(false);
+            await SendCommandAsync(cmd, speakTimeoutCts.Token).ConfigureAwait(false);
 
-            await doneTcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await doneTcs.Task.WaitAsync(speakTimeoutCts.Token).ConfigureAwait(false);
+                sw.Stop();
+                _log.Information(
+                    "[TTS Completed] turn={TurnId} voice={Voice} totalElapsedMs={ElapsedMs}",
+                    request.TurnId,
+                    voiceSpec,
+                    sw.ElapsedMilliseconds);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && speakTimeoutCts.IsCancellationRequested)
+            {
+                _supervisor?.ReportStatus(WorkerIdName, WorkerState.Degraded, "TTS synthesis timed out");
+                _log.Warning(
+                    "Python TTS worker timed out after {TimeoutSeconds:F0}s for turn {TurnId}; restarting worker",
+                    _speakTimeout.TotalSeconds,
+                    request.TurnId);
+                await RestartWorkerAsync().ConfigureAwait(false);
+                throw new TimeoutException(
+                    $"Python TTS worker timed out after {_speakTimeout.TotalSeconds:F0}s while speaking turn '{request.TurnId}'.");
+            }
         }
         finally
         {
@@ -124,9 +164,9 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                StandardInputEncoding = Encoding.UTF8,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
+                StandardInputEncoding = Utf8NoBom,
+                StandardOutputEncoding = Utf8NoBom,
+                StandardErrorEncoding = Utf8NoBom,
             };
 
             startInfo.ArgumentList.Add("-u");
@@ -140,6 +180,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
             startInfo.Environment["PYTHONPATH"] = string.IsNullOrWhiteSpace(existingPyPath)
                 ? servicesDir
                 : $"{servicesDir}{Path.PathSeparator}{existingPyPath}";
+            startInfo.Environment["PYTHONUNBUFFERED"] = "1";
 
             var proc = new Process { StartInfo = startInfo };
             if (!proc.Start())
@@ -173,9 +214,22 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
             return;
         }
 
-        var json = JsonSerializer.Serialize(command, AionaWorkersJsonContext.Default.TtsWorkerCommand);
-        await proc.StandardInput.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
-        await proc.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
+        var json = JsonSerializer.Serialize(command, AionaWorkersWireJsonContext.Default.TtsWorkerCommand);
+        await _stdinLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (proc.HasExited)
+            {
+                return;
+            }
+
+            await proc.StandardInput.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await proc.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _stdinLock.Release();
+        }
     }
 
     private async Task ReadStdoutLoopAsync(Process proc, CancellationToken ct)
@@ -241,6 +295,12 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                             WorkerIdName,
                             WorkerState.Healthy,
                             $"Spoke {msg.DurationSec ?? 0:F2}s ({msg.Voice ?? _options.DefaultVoice})");
+                        _log.Information(
+                            "[TTS Done] turn={TurnId} voice={Voice} durationSec={DurationSec:F2} completed={Completed}",
+                            msg.TurnId ?? string.Empty,
+                            msg.Voice ?? _options.DefaultVoice,
+                            msg.DurationSec ?? 0.0,
+                            msg.Completed ?? true);
                         lock (_pendingGate)
                         {
                             _activeSpeakTcs?.TrySetResult(true);
@@ -270,7 +330,8 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
             _readyTcs?.TrySetException(new InvalidOperationException("Python TTS worker exited before becoming ready."));
             lock (_pendingGate)
             {
-                _activeSpeakTcs?.TrySetResult(false);
+                _activeSpeakTcs?.TrySetException(
+                    new InvalidOperationException("Python TTS worker exited unexpectedly during speech synthesis."));
             }
         }
     }
@@ -287,14 +348,50 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
                     break;
                 }
 
-                if (!string.IsNullOrWhiteSpace(line))
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                if (IsProgressNoise(line))
                 {
                     _log.Debug("[TTS Python] {Line}", line);
+                }
+                else if (LooksLikeErrorLine(line))
+                {
+                    _log.Warning("[TTS Python] {Line}", line);
+                }
+                else
+                {
+                    _log.Information("[TTS Python] {Line}", line);
                 }
             }
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    private static bool IsProgressNoise(string line) =>
+        line.Contains("%|", StringComparison.Ordinal) ||
+        line.Contains("it/s]", StringComparison.Ordinal);
+
+    private static bool LooksLikeErrorLine(string line) =>
+        line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("traceback", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("exception", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("critical", StringComparison.OrdinalIgnoreCase);
+
+    private async Task RestartWorkerAsync()
+    {
+        await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            CleanupProcessLocked();
+        }
+        finally
+        {
+            _lifecycleLock.Release();
         }
     }
 
@@ -350,6 +447,7 @@ public sealed class PythonTtsWorker : ITtsWorker, IAsyncDisposable
             _lifecycleLock.Release();
             _speakLock.Dispose();
             _lifecycleLock.Dispose();
+            _stdinLock.Dispose();
         }
     }
 }
